@@ -808,6 +808,7 @@ sunLight.shadow.mapSize.set(1024, 1024);
 sunLight.shadow.camera.left = -900; sunLight.shadow.camera.right = 900;
 sunLight.shadow.camera.top = 900; sunLight.shadow.camera.bottom = -900;
 sunLight.shadow.camera.near = 10; sunLight.shadow.camera.far = 2600;
+sunLight.shadow.camera.updateProjectionMatrix();
 sunLight.shadow.bias = -0.00018;
 sunLight.shadow.normalBias = 0.035;
 sunLight.shadow.radius = 3;
@@ -3438,6 +3439,7 @@ window.addEventListener('resize', onWindowResize);
 window.addEventListener('orientationchange', () => { onWindowResize(); setTimeout(onWindowResize, 250); });
 
 carGroup.traverse(o => { if (o.isMesh || o.isInstancedMesh) { o.castShadow = true; o.receiveShadow = true; } });
+carContactShadow.castShadow = false;
 scene.traverse(o => { if ((o.isMesh || o.isInstancedMesh) && o !== reflector) o.receiveShadow = true; });
 for (const k in pitState) applyPitOption(k, true);
 refreshPit();
