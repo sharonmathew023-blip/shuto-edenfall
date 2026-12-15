@@ -1,0 +1,4 @@
+/freebuff-sites-build/
+/node_modules/
+.env
+.env.local
