@@ -543,6 +543,9 @@
 <script type="module">
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
 /* ============================================================
    SHUTO EDENFALL — single-file open-world night racer
@@ -636,9 +639,17 @@ renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
+// Shadow maps are deliberately enabled at a moderate resolution. The game already
+// has a heavy procedural city and wet-road reflector, so only the player car casts.
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.3, 7000);
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), TOUCH_HINT ? 0.42 : 0.58, 0.55, 0.82);
+composer.addPass(bloomPass);
 camera.layers.enable(1);
 scene.fog = new THREE.FogExp2(0x070915, 0.00095);
 
@@ -792,6 +803,14 @@ scene.add(hemi);
 const sunLight = new THREE.DirectionalLight(0x8fa8ff, 0.6);
 sunLight.position.set(-500, 900, 300);
 scene.add(sunLight);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(1024, 1024);
+sunLight.shadow.camera.left = -900; sunLight.shadow.camera.right = 900;
+sunLight.shadow.camera.top = 900; sunLight.shadow.camera.bottom = -900;
+sunLight.shadow.camera.near = 10; sunLight.shadow.camera.far = 2600;
+sunLight.shadow.bias = -0.00018;
+sunLight.shadow.normalBias = 0.035;
+sunLight.shadow.radius = 3;
 
 /* ---------- day / night palettes ---------- */
 const TOD = {
@@ -1837,6 +1856,13 @@ const carGroup = new THREE.Group();
 const bodyGroup = new THREE.Group();
 carGroup.add(bodyGroup);
 scene.add(carGroup);
+// Soft local contact shadow keeps the car grounded even where the directional
+// shadow map has limited coverage. It follows the car and fades while airborne.
+const carContactShadow = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 7.2), new THREE.MeshBasicMaterial({ map: poolTex, color: 0x02040a, transparent: true, opacity: 0.62, depthWrite: false, toneMapped: false }));
+carContactShadow.rotation.x = -Math.PI / 2;
+carContactShadow.position.set(0, 0.035, 0);
+carContactShadow.renderOrder = 1;
+carGroup.add(carContactShadow);
 
 const paintMat = new THREE.MeshPhysicalMaterial({ color: 0xff6a14, metalness: 0.55, roughness: 0.24, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 2.5, emissive: 0x5a1c03, emissiveIntensity: 0.75 });
 const PAINTS = [
@@ -3150,6 +3176,8 @@ function updateCarVisual(dt) {
   const targetRoll = -(car.steer / 0.52) * clamp(car.speedKmh / 110, 0, 1) * 0.055 - (car.handbrake ? (car.yawRate * 0.025) : 0);
   car.roll = damp(car.roll, clamp(targetRoll, -0.09, 0.09), 6, dt);
   carGroup.position.set(car.x, car.y + 0.02 + (car.flying ? Math.sin(simTime * 2.1) * 0.08 : 0), car.z);
+  carContactShadow.visible = !car.flying && car.y < 2.5;
+  carContactShadow.material.opacity = 0.62 * (1 - clamp(car.y / 5, 0, 1));
   carGroup.rotation.order = 'YXZ';
   carGroup.rotation.set(car.pitch, car.yaw, 0);
   bodyGroup.rotation.z = car.roll;
@@ -3321,6 +3349,7 @@ let hudSlowT = 1;
 function applyDPR() {
   renderer.setPixelRatio(curDPR);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
+  composer.setSize(window.innerWidth, window.innerHeight);
 }
 function lockQuality(on) {
   HQ = !!on;
@@ -3385,7 +3414,7 @@ function frame(now) {
     } else { updateHUD(); drawMinimap(worldTime); }
   }
 
-  renderer.render(scene, camera);
+  composer.render();
   adaptQuality(rawDt);
 
   // FPS counter (top right)
@@ -3403,10 +3432,13 @@ function onWindowResize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h, false);
+  composer.setSize(w, h);
 }
 window.addEventListener('resize', onWindowResize);
 window.addEventListener('orientationchange', () => { onWindowResize(); setTimeout(onWindowResize, 250); });
 
+carGroup.traverse(o => { if (o.isMesh || o.isInstancedMesh) { o.castShadow = true; o.receiveShadow = true; } });
+scene.traverse(o => { if ((o.isMesh || o.isInstancedMesh) && o !== reflector) o.receiveShadow = true; });
 for (const k in pitState) applyPitOption(k, true);
 refreshPit();
 updateTimeLabels();
