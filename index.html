@@ -1899,6 +1899,17 @@ addBox(bodyGroup, 0.22, 0.02, 0.8, 0, 1.487, -0.2, carbonMat);
 // mirrors
 addBox(bodyGroup, 0.17, 0.075, 0.13, -1.0, 1.0, 0.5, paintMat);
 addBox(bodyGroup, 0.17, 0.075, 0.13, 1.0, 1.0, 0.5, paintMat);
+// Distinct factory aero packages make the garage car choices visibly different.
+const gtSKit = new THREE.Group(); bodyGroup.add(gtSKit);
+for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+  addBox(gtSKit, 0.14, 0.22, 0.88, sx * 0.96, 0.66, sz * 1.43, carbonMat);
+}
+const rsKit = new THREE.Group(); bodyGroup.add(rsKit);
+for (const sx of [-1, 1]) {
+  const vent = addBox(rsKit, 0.18, 0.035, 0.54, sx * 0.34, 0.975, 1.12, carbonMat); vent.rotation.x = -0.08;
+  addBox(rsKit, 0.075, 0.17, 0.68, sx * 0.91, 0.57, 0.1, carbonMat);
+}
+gtSKit.visible = false; rsKit.visible = false;
 // side neon accents
 addBox(bodyGroup, 0.026, 0.035, 3.0, -0.965, 0.43, 0.05, accentMat);
 addBox(bodyGroup, 0.026, 0.035, 3.0, 0.965, 0.43, 0.05, accentMat);
@@ -2003,7 +2014,22 @@ const wheels = [];
     spin.add(new THREE.Mesh(tireGeo, tireMat));
     spin.add(new THREE.Mesh(rimGeo, rimMat));
     spin.add(new THREE.Mesh(hubGeo, carbonMat));
-    wheels.push({ pivot, spin, front: sz > 0 });
+    // Ventilated brake disc, caliper and a low-draw-call 12-spoke alloy face.
+    const discGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.035, 24); discGeo.rotateZ(Math.PI / 2);
+    const discMat = new THREE.MeshStandardMaterial({ color: 0x59616c, metalness: 0.88, roughness: 0.42 });
+    spin.add(new THREE.Mesh(discGeo, discMat));
+    const caliper = addBox(spin, 0.075, 0.19, 0.12, sx * 0.115, 0.105, -0.025, new THREE.MeshStandardMaterial({ color: 0xff5a32, metalness: 0.35, roughness: 0.48 }));
+    const spokeGeo = new THREE.BoxGeometry(0.035, 0.28, 0.045);
+    const spokes = new THREE.InstancedMesh(spokeGeo, rimMat, 12);
+    const spokeDummy = new THREE.Object3D(); let spokeIndex = 0;
+    for (const side of [-1, 1]) for (let j = 0; j < 6; j++) {
+      const a = j * Math.PI / 3;
+      spokeDummy.position.set(side * 0.17, Math.cos(a) * 0.105, Math.sin(a) * 0.105);
+      spokeDummy.rotation.set(-a, 0, 0); spokeDummy.updateMatrix();
+      spokes.setMatrixAt(spokeIndex++, spokeDummy.matrix);
+    }
+    spokes.instanceMatrix.needsUpdate = true; spin.add(spokes);
+    wheels.push({ pivot, spin, front: sz > 0, side: sx, axle: sz });
   }
 }
 // cyan underlight
@@ -2305,10 +2331,19 @@ let trafficLimit = T_N;
    PIT LANE — customization state, UI and immediate apply
    ============================================================ */
 const CARS = [
-  { name: 'EDENFALL GT', acc: 1.0, top: 1.0 },
-  { name: 'EDENFALL GT-S', acc: 1.06, top: 1.015 },
-  { name: 'EDENFALL RS', acc: 1.12, top: 1.03 }
+  { name: 'EDENFALL GT', acc: 1.0, top: 1.0, visual: { width: 1.0, height: 1.0, length: 1.0, wheelbase: 1.0 } },
+  { name: 'EDENFALL GT-S', acc: 1.06, top: 1.015, visual: { width: 1.09, height: 0.96, length: 1.02, wheelbase: 1.03 } },
+  { name: 'EDENFALL RS', acc: 1.12, top: 1.03, visual: { width: 1.0, height: 0.91, length: 1.12, wheelbase: 1.09 } }
 ];
+function applyCarVisual(index) {
+  const profile = CARS[index].visual;
+  bodyGroup.scale.set(profile.width, profile.height, profile.length);
+  for (const w of wheels) {
+    w.pivot.position.set(w.side * 0.92 * profile.width, wheelRadius, w.axle * 1.46 * profile.wheelbase);
+  }
+  gtSKit.visible = index === 1;
+  rsKit.visible = index === 2;
+}
 const RIMS = [
   { name: 'TURBINE SILVER', c: 0xd2dbe8, m: 1.0 },
   { name: 'GOLD VOLT', c: 0xffc24a, m: 1.0 },
@@ -2358,7 +2393,7 @@ function updateTimeLabels() {
 function applyPitOption(key, silent) {
   let msg = '';
   if (key === 'CAR') {
-    const c = CARS[pitState.CAR]; carTune.acc = c.acc; carTune.top = c.top; msg = 'CAR · ' + c.name;
+    const c = CARS[pitState.CAR]; carTune.acc = c.acc; carTune.top = c.top; applyCarVisual(pitState.CAR); msg = 'CAR · ' + c.name;
   } else if (key === 'PAINT') {
     const pc = PAINTS[pitState.PAINT]; paintMat.color.setHex(pc.color); paintMat.emissive.setHex(pc.emissive); msg = 'PAINT · ' + pc.name;
   } else if (key === 'WHEELS') {
