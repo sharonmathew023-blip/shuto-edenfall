@@ -2746,12 +2746,11 @@ function stepCar(dt) {
   const boost = !!k.KeyX && nitroEnergy > 0.01;
   const shift = (k.ShiftLeft || k.ShiftRight) ? 1 : 0;
   car.throttle = throttle; car.brake = back; car.handbrake = hand; car.shiftDrift = shift;
-  const topSpeed = MAX_SPEED * carTune.top * (nitroActive ? 1.22 : 1);
-
   let fx = Math.sin(car.yaw), fz = Math.cos(car.yaw), rx = -fz, rz = fx;
   let vF = car.vx * fx + car.vz * fz, vL = car.vx * rx + car.vz * rz;
   nitroActive = boost && throttle && vF > 2;
   if (nitroActive) nitroEnergy = Math.max(0, nitroEnergy - dt * 0.22); else nitroEnergy = Math.min(1, nitroEnergy + dt * 0.075);
+  const topSpeed = MAX_SPEED * carTune.top * (nitroActive ? 1.22 : 1);
 
   // engine, brakes, reverse
   if (throttle) {
@@ -3340,7 +3339,7 @@ function updateCamera(dt, time) {
     _dl.set(car.x + fx * 9 + car.vx * 0.07, car.y + 1.15, car.z + fz * 9 + car.vz * 0.07);
     targetFov = 48 + ratio * 7; kPos = 3.0; kLook = 5.2;
   } else {
-    const dist = 6.7 + ratio * 1.35, height = 2.55 + ratio * 0.4;
+    const dist = 5.7 + ratio * 1.0, height = 2.05 + ratio * 0.38;
     _dp.set(car.x - fx * dist + car.vx * 0.13, car.y + height, car.z - fz * dist + car.vz * 0.13);
     const lookAhead = 7.0 + ratio * 7.5;
     _dl.set(car.x + fx * lookAhead + car.vx * 0.085, car.y + 1.18, car.z + fz * lookAhead + car.vz * 0.085);
