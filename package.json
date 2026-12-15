@@ -1,0 +1,13 @@
+{
+  "name": "shuto-edenfall",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SHUTO EDENFALL single-file cyberpunk racing game and camelRun agent verification.",
+  "scripts": {
+    "camelrun:verify": "node --env-file-if-exists=.env scripts/verify-camelrun.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.20.0"
+  }
+}
