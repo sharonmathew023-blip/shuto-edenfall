@@ -562,6 +562,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const TAU = Math.PI * 2;
+let nitroEnergy = 1, nitroActive = false;
 const params = new URLSearchParams(location.search);
 let HQ = params.has('hq') || location.hash.includes('hq');
 
@@ -2589,15 +2590,16 @@ function bindTouchControls() {
     btn.addEventListener('contextmenu', (e) => e.preventDefault());
   });
   root.querySelectorAll('.abtn').forEach((btn) => {
-    btn.addEventListener('pointerdown', () => btn.classList.add('on'));
-    btn.addEventListener('pointerup', () => btn.classList.remove('on'));
-    btn.addEventListener('pointercancel', () => btn.classList.remove('on'));
-    btn.addEventListener('pointerleave', () => btn.classList.remove('on'));
+    btn.addEventListener('pointerdown', () => { btn.classList.add('on'); if (btn.dataset.act === 'boost' && started && !pitOpen) keys.KeyX = true; });
+    btn.addEventListener('pointerup', () => { btn.classList.remove('on'); if (btn.dataset.act === 'boost') keys.KeyX = false; });
+    btn.addEventListener('pointercancel', () => { btn.classList.remove('on'); if (btn.dataset.act === 'boost') keys.KeyX = false; });
+    btn.addEventListener('pointerleave', () => { btn.classList.remove('on'); if (btn.dataset.act === 'boost') keys.KeyX = false; });
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       if (!started || pitOpen) return;
       const act = btn.dataset.act;
-      if (act === 'cam') cycleCamera();
+      if (act === 'boost') { keys.KeyX = false; }
+      else if (act === 'cam') cycleCamera();
       else if (act === 'light') toggleHeadlights();
       else if (act === 'fly') toggleFlight();
       else if (act === 'pit') openPit(true);
@@ -2742,14 +2744,14 @@ function stepCar(dt) {
   const steerIn = ((k.KeyD || k.ArrowRight) ? 1 : 0) - ((k.KeyA || k.ArrowLeft) ? 1 : 0);
   const hand = k.Space ? 1 : 0;
   const boost = !!k.KeyX && nitroEnergy > 0.01;
-  nitroActive = boost && throttle && vF > 2;
-  if (nitroActive) nitroEnergy = Math.max(0, nitroEnergy - dt * 0.22); else nitroEnergy = Math.min(1, nitroEnergy + dt * 0.075);
   const shift = (k.ShiftLeft || k.ShiftRight) ? 1 : 0;
   car.throttle = throttle; car.brake = back; car.handbrake = hand; car.shiftDrift = shift;
   const topSpeed = MAX_SPEED * carTune.top * (nitroActive ? 1.22 : 1);
 
   let fx = Math.sin(car.yaw), fz = Math.cos(car.yaw), rx = -fz, rz = fx;
   let vF = car.vx * fx + car.vz * fz, vL = car.vx * rx + car.vz * rz;
+  nitroActive = boost && throttle && vF > 2;
+  if (nitroActive) nitroEnergy = Math.max(0, nitroEnergy - dt * 0.22); else nitroEnergy = Math.min(1, nitroEnergy + dt * 0.075);
 
   // engine, brakes, reverse
   if (throttle) {
