@@ -97,6 +97,11 @@
   kbd{display:inline-flex;align-items:center;justify-content:center;min-width:21px;height:20px;padding:0 5px;font-family:var(--num);font-size:10px;font-weight:700;color:#eafaff;background:rgba(13,22,40,.9);border:1px solid rgba(140,220,255,.3);border-bottom-color:rgba(140,220,255,.14);border-radius:3px;line-height:1;box-shadow:0 2px 0 rgba(0,0,0,.35)}
 
   /* ---------- drift popup ---------- */
+  #speedFX{position:fixed;inset:0;z-index:9;pointer-events:none;opacity:0;transition:opacity .12s;background:radial-gradient(ellipse at center,transparent 42%,rgba(35,205,255,.12) 100%)}
+  #speedFX:before,#speedFX:after{content:'';position:absolute;inset:-15%;background:repeating-linear-gradient(102deg,transparent 0 7%,rgba(180,245,255,.0) 7.2% 7.35%,transparent 7.6% 13%);mask-image:linear-gradient(90deg,#000,transparent 23%,transparent 77%,#000);opacity:.7}
+  #nitroHUD{position:absolute;left:50%;bottom:22px;transform:translateX(-50%) skewX(-12deg);width:min(260px,42vw);height:8px;background:rgba(3,8,20,.78);border:1px solid rgba(90,225,255,.55);box-shadow:0 0 14px rgba(0,210,255,.2);z-index:11;pointer-events:none}
+  #nitroFill{height:100%;width:100%;background:linear-gradient(90deg,#12bfff,#fff,#ff4fd8);box-shadow:0 0 14px #18cfff;transform-origin:left;transition:transform .08s linear}
+  #nitroLabel{position:absolute;right:0;bottom:11px;font-size:8px;letter-spacing:.24em;color:#9defff;text-shadow:0 0 8px #12bfff;white-space:nowrap}
   #driftPopup{position:absolute;left:50%;top:35%;transform:translate(-50%,-50%);z-index:12;pointer-events:none;opacity:0;text-align:center;white-space:nowrap}
   #driftPopup.show{animation:driftPop .95s cubic-bezier(.16,.84,.3,1) forwards}
   #driftPopup .dp-num{display:block;font-family:Impact,"Arial Black",sans-serif;font-style:italic;font-size:clamp(48px,6.4vw,88px);line-height:.9;letter-spacing:.02em;color:#fff;text-shadow:4px 4px 0 rgba(255,43,214,.85),-2px -2px 0 rgba(27,231,255,.6),0 0 38px rgba(255,90,20,.6);transform:skewX(-9deg)}
@@ -440,12 +445,13 @@
     <div id="nitroTag">KM/H <b>·</b> TOP 280</div>
   </div>
 
+  <div id="speedFX"></div><div id="nitroHUD"><div id="nitroFill"></div><span id="nitroLabel">NITRO · X / BOOST</span></div>
   <div id="driftPopup"><span class="dp-num">DRIFT <b id="driftCount">+1</b></span><span class="dp-sub">NEON SPRINT COMBO</span></div>
   <div id="toast"></div>
 
   <div id="touch" aria-label="Touch controls">
     <div id="tActions">
-      <button class="abtn" type="button" data-act="cam">CAM</button>
+      <button class="abtn" type="button" data-act="boost" aria-label="Nitro boost">NITRO</button><button class="abtn" type="button" data-act="cam">CAM</button>
       <button class="abtn" type="button" data-act="light">LIGHT</button>
       <button class="abtn" type="button" data-act="fly">FLY</button>
       <button class="abtn" type="button" data-act="pit">PIT</button>
@@ -543,6 +549,9 @@
 <script type="module">
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
 /* ============================================================
    SHUTO EDENFALL — single-file open-world night racer
@@ -553,6 +562,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const TAU = Math.PI * 2;
+let nitroEnergy = 1, nitroActive = false;
 const params = new URLSearchParams(location.search);
 let HQ = params.has('hq') || location.hash.includes('hq');
 
@@ -636,9 +646,17 @@ renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
+// Shadow maps are deliberately enabled at a moderate resolution. The game already
+// has a heavy procedural city and wet-road reflector, so only the player car casts.
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.3, 7000);
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), TOUCH_HINT ? 0.42 : 0.58, 0.55, 0.82);
+composer.addPass(bloomPass);
 camera.layers.enable(1);
 scene.fog = new THREE.FogExp2(0x070915, 0.00095);
 
@@ -792,6 +810,15 @@ scene.add(hemi);
 const sunLight = new THREE.DirectionalLight(0x8fa8ff, 0.6);
 sunLight.position.set(-500, 900, 300);
 scene.add(sunLight);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(1024, 1024);
+sunLight.shadow.camera.left = -900; sunLight.shadow.camera.right = 900;
+sunLight.shadow.camera.top = 900; sunLight.shadow.camera.bottom = -900;
+sunLight.shadow.camera.near = 10; sunLight.shadow.camera.far = 2600;
+sunLight.shadow.camera.updateProjectionMatrix();
+sunLight.shadow.bias = -0.00018;
+sunLight.shadow.normalBias = 0.035;
+sunLight.shadow.radius = 3;
 
 /* ---------- day / night palettes ---------- */
 const TOD = {
@@ -1837,6 +1864,13 @@ const carGroup = new THREE.Group();
 const bodyGroup = new THREE.Group();
 carGroup.add(bodyGroup);
 scene.add(carGroup);
+// Soft local contact shadow keeps the car grounded even where the directional
+// shadow map has limited coverage. It follows the car and fades while airborne.
+const carContactShadow = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 7.2), new THREE.MeshBasicMaterial({ map: poolTex, color: 0x02040a, transparent: true, opacity: 0.62, depthWrite: false, toneMapped: false }));
+carContactShadow.rotation.x = -Math.PI / 2;
+carContactShadow.position.set(0, 0.035, 0);
+carContactShadow.renderOrder = 1;
+carGroup.add(carContactShadow);
 
 const paintMat = new THREE.MeshPhysicalMaterial({ color: 0xff6a14, metalness: 0.55, roughness: 0.24, clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 2.5, emissive: 0x5a1c03, emissiveIntensity: 0.75 });
 const PAINTS = [
@@ -1899,6 +1933,17 @@ addBox(bodyGroup, 0.22, 0.02, 0.8, 0, 1.487, -0.2, carbonMat);
 // mirrors
 addBox(bodyGroup, 0.17, 0.075, 0.13, -1.0, 1.0, 0.5, paintMat);
 addBox(bodyGroup, 0.17, 0.075, 0.13, 1.0, 1.0, 0.5, paintMat);
+// Distinct factory aero packages make the garage car choices visibly different.
+const gtSKit = new THREE.Group(); bodyGroup.add(gtSKit);
+for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+  addBox(gtSKit, 0.14, 0.22, 0.88, sx * 0.96, 0.66, sz * 1.43, carbonMat);
+}
+const rsKit = new THREE.Group(); bodyGroup.add(rsKit);
+for (const sx of [-1, 1]) {
+  const vent = addBox(rsKit, 0.18, 0.035, 0.54, sx * 0.34, 0.975, 1.12, carbonMat); vent.rotation.x = -0.08;
+  addBox(rsKit, 0.075, 0.17, 0.68, sx * 0.91, 0.57, 0.1, carbonMat);
+}
+gtSKit.visible = false; rsKit.visible = false;
 // side neon accents
 addBox(bodyGroup, 0.026, 0.035, 3.0, -0.965, 0.43, 0.05, accentMat);
 addBox(bodyGroup, 0.026, 0.035, 3.0, 0.965, 0.43, 0.05, accentMat);
@@ -2003,10 +2048,32 @@ const wheels = [];
     spin.add(new THREE.Mesh(tireGeo, tireMat));
     spin.add(new THREE.Mesh(rimGeo, rimMat));
     spin.add(new THREE.Mesh(hubGeo, carbonMat));
-    wheels.push({ pivot, spin, front: sz > 0 });
+    // Ventilated brake disc, caliper and a low-draw-call 12-spoke alloy face.
+    const discGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.035, 24); discGeo.rotateZ(Math.PI / 2);
+    const discMat = new THREE.MeshStandardMaterial({ color: 0x59616c, metalness: 0.88, roughness: 0.42 });
+    spin.add(new THREE.Mesh(discGeo, discMat));
+    const caliper = addBox(spin, 0.075, 0.19, 0.12, sx * 0.115, 0.105, -0.025, new THREE.MeshStandardMaterial({ color: 0xff5a32, metalness: 0.35, roughness: 0.48 }));
+    const spokeGeo = new THREE.BoxGeometry(0.035, 0.28, 0.045);
+    const spokes = new THREE.InstancedMesh(spokeGeo, rimMat, 12);
+    const spokeDummy = new THREE.Object3D(); let spokeIndex = 0;
+    for (const side of [-1, 1]) for (let j = 0; j < 6; j++) {
+      const a = j * Math.PI / 3;
+      spokeDummy.position.set(side * 0.17, Math.cos(a) * 0.105, Math.sin(a) * 0.105);
+      spokeDummy.rotation.set(-a, 0, 0); spokeDummy.updateMatrix();
+      spokes.setMatrixAt(spokeIndex++, spokeDummy.matrix);
+    }
+    spokes.instanceMatrix.needsUpdate = true; spin.add(spokes);
+    wheels.push({ pivot, spin, front: sz > 0, side: sx, axle: sz });
   }
 }
 // cyan underlight
+const exhaustFlames = [];
+const exhaustGlow = new THREE.PointLight(0x27dfff, 0, 8, 2);
+carGroup.add(exhaustGlow);
+for (const sx of [-0.52, 0.52]) {
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.19, 1.55, 9), new THREE.MeshBasicMaterial({color:0x31dfff,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false}));
+  flame.rotation.x = -Math.PI / 2; flame.position.set(sx,0.34,-2.05); flame.visible = false; carGroup.add(flame); exhaustFlames.push(flame);
+}
 const carLight = new THREE.PointLight(0x2bd9ff, 14, 8, 2.0);
 carLight.position.set(0, 0.35, 0);
 carGroup.add(carLight);
@@ -2305,10 +2372,19 @@ let trafficLimit = T_N;
    PIT LANE — customization state, UI and immediate apply
    ============================================================ */
 const CARS = [
-  { name: 'EDENFALL GT', acc: 1.0, top: 1.0 },
-  { name: 'EDENFALL GT-S', acc: 1.06, top: 1.015 },
-  { name: 'EDENFALL RS', acc: 1.12, top: 1.03 }
+  { name: 'EDENFALL GT', acc: 1.0, top: 1.0, visual: { width: 1.0, height: 1.0, length: 1.0, wheelbase: 1.0 } },
+  { name: 'EDENFALL GT-S', acc: 1.06, top: 1.015, visual: { width: 1.09, height: 0.96, length: 1.02, wheelbase: 1.03 } },
+  { name: 'EDENFALL RS', acc: 1.12, top: 1.03, visual: { width: 1.0, height: 0.91, length: 1.12, wheelbase: 1.09 } }
 ];
+function applyCarVisual(index) {
+  const profile = CARS[index].visual;
+  bodyGroup.scale.set(profile.width, profile.height, profile.length);
+  for (const w of wheels) {
+    w.pivot.position.set(w.side * 0.92 * profile.width, wheelRadius, w.axle * 1.46 * profile.wheelbase);
+  }
+  gtSKit.visible = index === 1;
+  rsKit.visible = index === 2;
+}
 const RIMS = [
   { name: 'TURBINE SILVER', c: 0xd2dbe8, m: 1.0 },
   { name: 'GOLD VOLT', c: 0xffc24a, m: 1.0 },
@@ -2358,7 +2434,7 @@ function updateTimeLabels() {
 function applyPitOption(key, silent) {
   let msg = '';
   if (key === 'CAR') {
-    const c = CARS[pitState.CAR]; carTune.acc = c.acc; carTune.top = c.top; msg = 'CAR · ' + c.name;
+    const c = CARS[pitState.CAR]; carTune.acc = c.acc; carTune.top = c.top; applyCarVisual(pitState.CAR); msg = 'CAR · ' + c.name;
   } else if (key === 'PAINT') {
     const pc = PAINTS[pitState.PAINT]; paintMat.color.setHex(pc.color); paintMat.emissive.setHex(pc.emissive); msg = 'PAINT · ' + pc.name;
   } else if (key === 'WHEELS') {
@@ -2478,6 +2554,7 @@ function onKeyDown(e) {
   else if (e.code === 'KeyN') toggleDay();
   else if (e.code === 'KeyM') openPit(true);
   else if (e.code === 'KeyC') cycleCamera();
+  else if (e.code === 'KeyX') { keys.KeyX = true; }
   else if (e.code === 'KeyL') toggleHeadlights();
   else if (e.code === 'KeyF') toggleFlight();
   else if (e.code === 'KeyT') toggleMute();
@@ -2513,15 +2590,16 @@ function bindTouchControls() {
     btn.addEventListener('contextmenu', (e) => e.preventDefault());
   });
   root.querySelectorAll('.abtn').forEach((btn) => {
-    btn.addEventListener('pointerdown', () => btn.classList.add('on'));
-    btn.addEventListener('pointerup', () => btn.classList.remove('on'));
-    btn.addEventListener('pointercancel', () => btn.classList.remove('on'));
-    btn.addEventListener('pointerleave', () => btn.classList.remove('on'));
+    btn.addEventListener('pointerdown', () => { btn.classList.add('on'); if (btn.dataset.act === 'boost' && started && !pitOpen) keys.KeyX = true; });
+    btn.addEventListener('pointerup', () => { btn.classList.remove('on'); if (btn.dataset.act === 'boost') keys.KeyX = false; });
+    btn.addEventListener('pointercancel', () => { btn.classList.remove('on'); if (btn.dataset.act === 'boost') keys.KeyX = false; });
+    btn.addEventListener('pointerleave', () => { btn.classList.remove('on'); if (btn.dataset.act === 'boost') keys.KeyX = false; });
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       if (!started || pitOpen) return;
       const act = btn.dataset.act;
-      if (act === 'cam') cycleCamera();
+      if (act === 'boost') { keys.KeyX = false; }
+      else if (act === 'cam') cycleCamera();
       else if (act === 'light') toggleHeadlights();
       else if (act === 'fly') toggleFlight();
       else if (act === 'pit') openPit(true);
@@ -2665,17 +2743,19 @@ function stepCar(dt) {
   const back = (k.KeyS || k.ArrowDown) ? 1 : 0;
   const steerIn = ((k.KeyD || k.ArrowRight) ? 1 : 0) - ((k.KeyA || k.ArrowLeft) ? 1 : 0);
   const hand = k.Space ? 1 : 0;
+  const boost = !!k.KeyX && nitroEnergy > 0.01;
   const shift = (k.ShiftLeft || k.ShiftRight) ? 1 : 0;
   car.throttle = throttle; car.brake = back; car.handbrake = hand; car.shiftDrift = shift;
-  const topSpeed = MAX_SPEED * carTune.top;
-
   let fx = Math.sin(car.yaw), fz = Math.cos(car.yaw), rx = -fz, rz = fx;
   let vF = car.vx * fx + car.vz * fz, vL = car.vx * rx + car.vz * rz;
+  nitroActive = boost && throttle && vF > 2;
+  if (nitroActive) nitroEnergy = Math.max(0, nitroEnergy - dt * 0.22); else nitroEnergy = Math.min(1, nitroEnergy + dt * 0.075);
+  const topSpeed = MAX_SPEED * carTune.top * (nitroActive ? 1.22 : 1);
 
   // engine, brakes, reverse
   if (throttle) {
     if (vF < -0.8) vF += BRAKE_DEC * dt;
-    else vF += ENGINE_ACC * carTune.acc * dt * (1 - clamp(vF / topSpeed, 0, 1) * 0.92);
+    else vF += ENGINE_ACC * carTune.acc * (nitroActive ? 1.72 : 1) * dt * (1 - clamp(vF / topSpeed, 0, 1) * (nitroActive ? 0.72 : 0.92));
   }
   if (back) {
     if (vF > 0.8) vF -= BRAKE_DEC * dt;
@@ -3115,9 +3195,14 @@ function updateCarVisual(dt) {
   const targetRoll = -(car.steer / 0.52) * clamp(car.speedKmh / 110, 0, 1) * 0.055 - (car.handbrake ? (car.yawRate * 0.025) : 0);
   car.roll = damp(car.roll, clamp(targetRoll, -0.09, 0.09), 6, dt);
   carGroup.position.set(car.x, car.y + 0.02 + (car.flying ? Math.sin(simTime * 2.1) * 0.08 : 0), car.z);
+  carContactShadow.visible = !car.flying && car.y < 2.5;
+  carContactShadow.material.opacity = 0.62 * (1 - clamp(car.y / 5, 0, 1));
   carGroup.rotation.order = 'YXZ';
   carGroup.rotation.set(car.pitch, car.yaw, 0);
   bodyGroup.rotation.z = car.roll;
+  // Nitro exhaust flames and underbody boost glow.
+  exhaustFlames.forEach((f,i) => { f.visible = nitroActive; f.material.opacity = nitroActive ? 0.72 + Math.random()*0.22 : 0; f.scale.set(0.8 + Math.random()*0.45, 0.75 + Math.random()*0.65, 0.8 + Math.random()*0.4); });
+  exhaustGlow.intensity = damp(exhaustGlow.intensity, nitroActive ? 34 : 0, 12, dt);
   // wheels
   for (const w of wheels) {
     if (w.front) w.pivot.rotation.y = -car.steer;
@@ -3254,7 +3339,7 @@ function updateCamera(dt, time) {
     _dl.set(car.x + fx * 9 + car.vx * 0.07, car.y + 1.15, car.z + fz * 9 + car.vz * 0.07);
     targetFov = 48 + ratio * 7; kPos = 3.0; kLook = 5.2;
   } else {
-    const dist = 6.7 + ratio * 1.35, height = 2.55 + ratio * 0.4;
+    const dist = 5.7 + ratio * 1.0, height = 2.05 + ratio * 0.38;
     _dp.set(car.x - fx * dist + car.vx * 0.13, car.y + height, car.z - fz * dist + car.vz * 0.13);
     const lookAhead = 7.0 + ratio * 7.5;
     _dl.set(car.x + fx * lookAhead + car.vx * 0.085, car.y + 1.18, car.z + fz * lookAhead + car.vz * 0.085);
@@ -3270,7 +3355,10 @@ function updateCamera(dt, time) {
   }
   if (camPos.y < 0.9) camPos.y = 0.9;
   camera.up.set(0, 1, 0);
-  camera.position.copy(camPos); camera.lookAt(camLook);
+  const shake = (car.hit ? 0.32 : 0) + (nitroActive ? 0.075 : 0) + (car.flying ? 0.035 : 0) + clamp(car.speedKmh / 320,0,1)*0.025;
+  camera.position.copy(camPos);
+  if (shake > 0.001) { camera.position.x += (Math.random()-0.5)*shake; camera.position.y += (Math.random()-0.5)*shake*0.7; camera.position.z += (Math.random()-0.5)*shake; }
+  camera.lookAt(camLook);
   curFov = (snap || Math.abs(curFov - targetFov) > 0.03) ? (snap ? targetFov : damp(curFov, targetFov, 3.2, dt)) : curFov;
   if (Math.abs(camera.fov - curFov) > 0.02) { camera.fov = curFov; camera.updateProjectionMatrix(); }
 }
@@ -3286,6 +3374,7 @@ let hudSlowT = 1;
 function applyDPR() {
   renderer.setPixelRatio(curDPR);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
+  composer.setSize(window.innerWidth, window.innerHeight);
 }
 function lockQuality(on) {
   HQ = !!on;
@@ -3350,7 +3439,11 @@ function frame(now) {
     } else { updateHUD(); drawMinimap(worldTime); }
   }
 
-  renderer.render(scene, camera);
+  const speedFx = $('speedFX');
+  const speedRatio = clamp((car.speedKmh - 115) / 185, 0, 1);
+  if (speedFx) { speedFx.style.opacity = String(Math.max(nitroActive ? 0.78 : 0, speedRatio * 0.58)); speedFx.style.transform = `scale(${1 + speedRatio * 0.025})`; }
+  const nf = $('nitroFill'); if (nf) nf.style.transform = `scaleX(${nitroEnergy})`;
+  composer.render();
   adaptQuality(rawDt);
 
   // FPS counter (top right)
@@ -3368,10 +3461,14 @@ function onWindowResize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h, false);
+  composer.setSize(w, h);
 }
 window.addEventListener('resize', onWindowResize);
 window.addEventListener('orientationchange', () => { onWindowResize(); setTimeout(onWindowResize, 250); });
 
+carGroup.traverse(o => { if (o.isMesh || o.isInstancedMesh) { o.castShadow = true; o.receiveShadow = true; } });
+carContactShadow.castShadow = false;
+scene.traverse(o => { if ((o.isMesh || o.isInstancedMesh) && o !== reflector) o.receiveShadow = true; });
 for (const k in pitState) applyPitOption(k, true);
 refreshPit();
 updateTimeLabels();
