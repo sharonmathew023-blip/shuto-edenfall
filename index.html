@@ -234,7 +234,7 @@
   body.touch .tr-sub b{font-size:11px}
   body.touch .tr-weather{display:none}
   body.touch #mapBox{left:calc(10px + env(safe-area-inset-left,0px));bottom:calc(128px + env(safe-area-inset-bottom,0px));transform:scale(.5);transform-origin:left bottom}
-  body.touch #gauge{left:50%;right:auto;bottom:calc(2px + env(safe-area-inset-bottom,0px));transform:translateX(-50%) scale(.56);transform-origin:center bottom}
+  body.touch #gauge{left:50%;right:auto;bottom:calc(12px + env(safe-area-inset-bottom,0px));transform:translateX(-50%) scale(.36);transform-origin:center bottom;filter:drop-shadow(0 3px 10px rgba(0,0,0,.42))}
   body.touch #toast{top:calc(54px + env(safe-area-inset-top,0px));font-size:9px;padding:6px 12px;letter-spacing:.14em;max-width:86vw;white-space:normal;text-align:center}
   body.touch #driftPopup{top:30%}
   body.touch #pitClose i{display:none}
@@ -249,7 +249,7 @@
     #tActions{gap:4px}
     #tActions .abtn{min-width:40px;height:36px;padding:0 5px;font-size:7.5px;letter-spacing:.06em}
     body.touch #mapBox{bottom:calc(116px + env(safe-area-inset-bottom,0px))}
-    body.touch #gauge{transform:translateX(-50%) scale(.5)}
+    body.touch #gauge{transform:translateX(-50%) scale(.34)}
     #tSteerL,#tSteerR{width:76px;height:76px}
     #tSteerR{left:calc(100px + env(safe-area-inset-left,0px))}
     #tGas{width:88px;height:88px}
@@ -3339,11 +3339,11 @@ function updateCamera(dt, time) {
     _dl.set(car.x + fx * 9 + car.vx * 0.07, car.y + 1.15, car.z + fz * 9 + car.vz * 0.07);
     targetFov = 48 + ratio * 7; kPos = 3.0; kLook = 5.2;
   } else {
-    const dist = 5.7 + ratio * 1.0, height = 2.05 + ratio * 0.38;
+    const dist = (TOUCH_HINT ? 7.7 : 5.7) + ratio * (TOUCH_HINT ? 1.8 : 1.0), height = (TOUCH_HINT ? 2.45 : 2.05) + ratio * (TOUCH_HINT ? 0.48 : 0.38);
     _dp.set(car.x - fx * dist + car.vx * 0.13, car.y + height, car.z - fz * dist + car.vz * 0.13);
-    const lookAhead = 7.0 + ratio * 7.5;
+    const lookAhead = (TOUCH_HINT ? 9.0 : 7.0) + ratio * (TOUCH_HINT ? 9.0 : 7.5);
     _dl.set(car.x + fx * lookAhead + car.vx * 0.085, car.y + 1.18, car.z + fz * lookAhead + car.vz * 0.085);
-    targetFov = 62 + ratio * 8.5 + (car.onHighway ? 0.6 : 0); kPos = 7.6; kLook = 11.0;
+    targetFov = (TOUCH_HINT ? 58 : 62) + ratio * (TOUCH_HINT ? 5.5 : 8.5) + (car.onHighway ? 0.6 : 0); kPos = 7.6; kLook = 11.0;
   }
   pushCameraOutsideBuildings(_dp);
   const snap = camSnap; camSnap = false;
@@ -3392,9 +3392,8 @@ function adaptQuality(rawDt) {
   if (avg > 0.0215) {
     if (curDPR > 0.82) { curDPR = Math.max(0.8, curDPR - 0.14); applyDPR(); }
     else if (reflRes > 520) { reflRes = 512; reflector.getRenderTarget().setSize(reflRes, reflRes); }
-    else if (curDPR > 0.64) { curDPR = 0.62; applyDPR(); }
+    else if (curDPR > 0.76) { curDPR = 0.76; applyDPR(); }
     else if (reflRes > 390) { reflRes = 384; reflector.getRenderTarget().setSize(reflRes, reflRes); }
-    else if (curDPR > 0.52) { curDPR = 0.5; applyDPR(); }
   }
 }
 
@@ -3441,7 +3440,7 @@ function frame(now) {
 
   const speedFx = $('speedFX');
   const speedRatio = clamp((car.speedKmh - 115) / 185, 0, 1);
-  if (speedFx) { speedFx.style.opacity = String(Math.max(nitroActive ? 0.78 : 0, speedRatio * 0.58)); speedFx.style.transform = `scale(${1 + speedRatio * 0.025})`; }
+  if (speedFx) { speedFx.style.opacity = String(Math.max(nitroActive ? 0.28 : 0, speedRatio * (TOUCH_HINT ? 0.18 : 0.32))); }
   const nf = $('nitroFill'); if (nf) nf.style.transform = `scaleX(${nitroEnergy})`;
   composer.render();
   adaptQuality(rawDt);
