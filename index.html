@@ -97,6 +97,11 @@
   kbd{display:inline-flex;align-items:center;justify-content:center;min-width:21px;height:20px;padding:0 5px;font-family:var(--num);font-size:10px;font-weight:700;color:#eafaff;background:rgba(13,22,40,.9);border:1px solid rgba(140,220,255,.3);border-bottom-color:rgba(140,220,255,.14);border-radius:3px;line-height:1;box-shadow:0 2px 0 rgba(0,0,0,.35)}
 
   /* ---------- drift popup ---------- */
+  #speedFX{position:fixed;inset:0;z-index:9;pointer-events:none;opacity:0;transition:opacity .12s;background:radial-gradient(ellipse at center,transparent 42%,rgba(35,205,255,.12) 100%)}
+  #speedFX:before,#speedFX:after{content:'';position:absolute;inset:-15%;background:repeating-linear-gradient(102deg,transparent 0 7%,rgba(180,245,255,.0) 7.2% 7.35%,transparent 7.6% 13%);mask-image:linear-gradient(90deg,#000,transparent 23%,transparent 77%,#000);opacity:.7}
+  #nitroHUD{position:absolute;left:50%;bottom:22px;transform:translateX(-50%) skewX(-12deg);width:min(260px,42vw);height:8px;background:rgba(3,8,20,.78);border:1px solid rgba(90,225,255,.55);box-shadow:0 0 14px rgba(0,210,255,.2);z-index:11;pointer-events:none}
+  #nitroFill{height:100%;width:100%;background:linear-gradient(90deg,#12bfff,#fff,#ff4fd8);box-shadow:0 0 14px #18cfff;transform-origin:left;transition:transform .08s linear}
+  #nitroLabel{position:absolute;right:0;bottom:11px;font-size:8px;letter-spacing:.24em;color:#9defff;text-shadow:0 0 8px #12bfff;white-space:nowrap}
   #driftPopup{position:absolute;left:50%;top:35%;transform:translate(-50%,-50%);z-index:12;pointer-events:none;opacity:0;text-align:center;white-space:nowrap}
   #driftPopup.show{animation:driftPop .95s cubic-bezier(.16,.84,.3,1) forwards}
   #driftPopup .dp-num{display:block;font-family:Impact,"Arial Black",sans-serif;font-style:italic;font-size:clamp(48px,6.4vw,88px);line-height:.9;letter-spacing:.02em;color:#fff;text-shadow:4px 4px 0 rgba(255,43,214,.85),-2px -2px 0 rgba(27,231,255,.6),0 0 38px rgba(255,90,20,.6);transform:skewX(-9deg)}
@@ -440,12 +445,13 @@
     <div id="nitroTag">KM/H <b>·</b> TOP 280</div>
   </div>
 
+  <div id="speedFX"></div><div id="nitroHUD"><div id="nitroFill"></div><span id="nitroLabel">NITRO · X / BOOST</span></div>
   <div id="driftPopup"><span class="dp-num">DRIFT <b id="driftCount">+1</b></span><span class="dp-sub">NEON SPRINT COMBO</span></div>
   <div id="toast"></div>
 
   <div id="touch" aria-label="Touch controls">
     <div id="tActions">
-      <button class="abtn" type="button" data-act="cam">CAM</button>
+      <button class="abtn" type="button" data-act="boost" aria-label="Nitro boost">NITRO</button><button class="abtn" type="button" data-act="cam">CAM</button>
       <button class="abtn" type="button" data-act="light">LIGHT</button>
       <button class="abtn" type="button" data-act="fly">FLY</button>
       <button class="abtn" type="button" data-act="pit">PIT</button>
@@ -2060,6 +2066,13 @@ const wheels = [];
   }
 }
 // cyan underlight
+const exhaustFlames = [];
+const exhaustGlow = new THREE.PointLight(0x27dfff, 0, 8, 2);
+carGroup.add(exhaustGlow);
+for (const sx of [-0.52, 0.52]) {
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.19, 1.55, 9), new THREE.MeshBasicMaterial({color:0x31dfff,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false}));
+  flame.rotation.x = -Math.PI / 2; flame.position.set(sx,0.34,-2.05); flame.visible = false; carGroup.add(flame); exhaustFlames.push(flame);
+}
 const carLight = new THREE.PointLight(0x2bd9ff, 14, 8, 2.0);
 carLight.position.set(0, 0.35, 0);
 carGroup.add(carLight);
@@ -2540,6 +2553,7 @@ function onKeyDown(e) {
   else if (e.code === 'KeyN') toggleDay();
   else if (e.code === 'KeyM') openPit(true);
   else if (e.code === 'KeyC') cycleCamera();
+  else if (e.code === 'KeyX') { keys.KeyX = true; }
   else if (e.code === 'KeyL') toggleHeadlights();
   else if (e.code === 'KeyF') toggleFlight();
   else if (e.code === 'KeyT') toggleMute();
@@ -2727,9 +2741,12 @@ function stepCar(dt) {
   const back = (k.KeyS || k.ArrowDown) ? 1 : 0;
   const steerIn = ((k.KeyD || k.ArrowRight) ? 1 : 0) - ((k.KeyA || k.ArrowLeft) ? 1 : 0);
   const hand = k.Space ? 1 : 0;
+  const boost = !!k.KeyX && nitroEnergy > 0.01;
+  nitroActive = boost && throttle && vF > 2;
+  if (nitroActive) nitroEnergy = Math.max(0, nitroEnergy - dt * 0.22); else nitroEnergy = Math.min(1, nitroEnergy + dt * 0.075);
   const shift = (k.ShiftLeft || k.ShiftRight) ? 1 : 0;
   car.throttle = throttle; car.brake = back; car.handbrake = hand; car.shiftDrift = shift;
-  const topSpeed = MAX_SPEED * carTune.top;
+  const topSpeed = MAX_SPEED * carTune.top * (nitroActive ? 1.22 : 1);
 
   let fx = Math.sin(car.yaw), fz = Math.cos(car.yaw), rx = -fz, rz = fx;
   let vF = car.vx * fx + car.vz * fz, vL = car.vx * rx + car.vz * rz;
@@ -2737,7 +2754,7 @@ function stepCar(dt) {
   // engine, brakes, reverse
   if (throttle) {
     if (vF < -0.8) vF += BRAKE_DEC * dt;
-    else vF += ENGINE_ACC * carTune.acc * dt * (1 - clamp(vF / topSpeed, 0, 1) * 0.92);
+    else vF += ENGINE_ACC * carTune.acc * (nitroActive ? 1.72 : 1) * dt * (1 - clamp(vF / topSpeed, 0, 1) * (nitroActive ? 0.72 : 0.92));
   }
   if (back) {
     if (vF > 0.8) vF -= BRAKE_DEC * dt;
@@ -3182,6 +3199,9 @@ function updateCarVisual(dt) {
   carGroup.rotation.order = 'YXZ';
   carGroup.rotation.set(car.pitch, car.yaw, 0);
   bodyGroup.rotation.z = car.roll;
+  // Nitro exhaust flames and underbody boost glow.
+  exhaustFlames.forEach((f,i) => { f.visible = nitroActive; f.material.opacity = nitroActive ? 0.72 + Math.random()*0.22 : 0; f.scale.set(0.8 + Math.random()*0.45, 0.75 + Math.random()*0.65, 0.8 + Math.random()*0.4); });
+  exhaustGlow.intensity = damp(exhaustGlow.intensity, nitroActive ? 34 : 0, 12, dt);
   // wheels
   for (const w of wheels) {
     if (w.front) w.pivot.rotation.y = -car.steer;
@@ -3334,7 +3354,10 @@ function updateCamera(dt, time) {
   }
   if (camPos.y < 0.9) camPos.y = 0.9;
   camera.up.set(0, 1, 0);
-  camera.position.copy(camPos); camera.lookAt(camLook);
+  const shake = (car.hit ? 0.32 : 0) + (nitroActive ? 0.075 : 0) + (car.flying ? 0.035 : 0) + clamp(car.speedKmh / 320,0,1)*0.025;
+  camera.position.copy(camPos);
+  if (shake > 0.001) { camera.position.x += (Math.random()-0.5)*shake; camera.position.y += (Math.random()-0.5)*shake*0.7; camera.position.z += (Math.random()-0.5)*shake; }
+  camera.lookAt(camLook);
   curFov = (snap || Math.abs(curFov - targetFov) > 0.03) ? (snap ? targetFov : damp(curFov, targetFov, 3.2, dt)) : curFov;
   if (Math.abs(camera.fov - curFov) > 0.02) { camera.fov = curFov; camera.updateProjectionMatrix(); }
 }
@@ -3415,6 +3438,10 @@ function frame(now) {
     } else { updateHUD(); drawMinimap(worldTime); }
   }
 
+  const speedFx = $('speedFX');
+  const speedRatio = clamp((car.speedKmh - 115) / 185, 0, 1);
+  if (speedFx) { speedFx.style.opacity = String(Math.max(nitroActive ? 0.78 : 0, speedRatio * 0.58)); speedFx.style.transform = `scale(${1 + speedRatio * 0.025})`; }
+  const nf = $('nitroFill'); if (nf) nf.style.transform = `scaleX(${nitroEnergy})`;
   composer.render();
   adaptQuality(rawDt);
 
