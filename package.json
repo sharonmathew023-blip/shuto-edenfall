@@ -1,0 +1,22 @@
+{
+  "name": "shuto-edenfall",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SHUTO EDENFALL — Cities in Motion. Offline single-file cinematic racer (San Francisco + Tokyo, four cars, auto day/night, 4K60 export).",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "preview": "python3 -m http.server 3000 --bind 0.0.0.0",
+    "visual-test": "node scripts/visual-test.mjs",
+    "camelrun:verify": "node --env-file-if-exists=.env scripts/verify-camelrun.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.20.0",
+    "mp4-muxer": "5.2.2",
+    "three": "0.160.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.51.1"
+  }
+}

@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#07090e" />
+<title>SHUTO EDENFALL — Cities in Motion</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2307090e'/%3E%3Cpath d='M5 23 12 10l5 8 3-5 7 10z' fill='%23ffc400'/%3E%3C/svg%3E" />
+<style>
+  :root{
+    --gold:#ffc400; --gold-2:#ffdc5c; --amber:#ff9d3c; --ink:#07090e; --ink-2:#0d1118;
+    --paper:#f2ede2; --dim:rgba(238,234,224,.64); --faint:rgba(238,234,224,.4);
+    --line:rgba(255,220,140,.2); --line-2:rgba(255,255,255,.12);
+    --tokyo:#26e6ff; --crimson:#e4442f;
+    --display:"Arial Black",Impact,"Bahnschrift","Arial Narrow",sans-serif;
+    --sans:"Bahnschrift","DIN Alternate","Roboto Condensed","Arial Narrow",Arial,sans-serif;
+    --mono:"Courier New",ui-monospace,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#05070b;color:var(--paper);font-family:var(--sans);-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+  button{font-family:inherit;color:inherit;cursor:pointer}
+  #game{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;background:#05070b}
+  #vignette{position:fixed;inset:0;pointer-events:none;z-index:2;background:
+    radial-gradient(ellipse at 50% 46%, rgba(0,0,0,0) 48%, rgba(2,4,9,.52) 100%),
+    linear-gradient(180deg, rgba(2,4,9,.34) 0%, rgba(2,4,9,0) 17%, rgba(2,4,9,0) 75%, rgba(2,4,9,.46) 100%)}
+  #vignette:after{content:"";position:absolute;inset:0;opacity:.16;background:repeating-linear-gradient(180deg, rgba(255,255,255,.04) 0 1px, transparent 1px 3px);mix-blend-mode:overlay}
+  .hidden{display:none !important}
+
+  /* ---------- shared brand ---------- */
+  .brand{display:flex;align-items:center;gap:14px;pointer-events:none}
+  .brand .mark{width:7px;height:40px;background:linear-gradient(180deg,var(--gold-2),var(--gold) 45%,#ff7a1e);box-shadow:0 0 18px rgba(255,196,0,.45)}
+  .brand .word{font-family:var(--display);font-style:italic;font-weight:900;font-size:30px;line-height:.9;letter-spacing:.01em;color:#fbf8f0;text-shadow:0 2px 12px rgba(0,0,0,.6)}
+  .brand .word em{font-style:inherit;color:var(--gold)}
+  .brand .sub{font-size:9px;letter-spacing:.26em;color:var(--dim);font-weight:700;margin-top:5px}
+  .chip{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border:1px solid var(--line-2);background:rgba(7,10,16,.62);font-size:10px;letter-spacing:.16em;font-weight:700;color:var(--paper);text-transform:uppercase;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+  .chip b{color:var(--gold)} .chip i{width:6px;height:6px;border-radius:50%;background:var(--gold);box-shadow:0 0 10px var(--gold)}
+
+  /* ---------- cover ---------- */
+  #cover{position:fixed;inset:0;z-index:20;display:flex;align-items:stretch;pointer-events:none;background:
+    linear-gradient(90deg, rgba(4,6,11,.9) 0%, rgba(4,6,11,.7) 20%, rgba(4,6,11,.2) 40%, rgba(4,6,11,0) 56%),
+    linear-gradient(180deg, rgba(4,6,11,.52) 0%, rgba(4,6,11,0) 18%, rgba(4,6,11,0) 72%, rgba(4,6,11,.82) 100%)}
+  .cover-panel{pointer-events:auto;width:min(480px,42vw);min-width:390px;padding:38px 0 30px 4.2vw;display:flex;flex-direction:column;justify-content:center;gap:0}
+  .eyebrow{display:flex;align-items:center;gap:10px;font-size:10px;letter-spacing:.26em;font-weight:800;color:var(--gold);text-transform:uppercase;margin-bottom:18px}
+  .eyebrow .bar{display:inline-block;width:38px;height:2px;background:var(--gold);box-shadow:0 0 12px rgba(255,196,0,.5)}
+  .cover-title{margin:0;font-family:var(--display);font-style:italic;font-weight:900;font-size:clamp(56px,7.2vw,104px);line-height:.82;letter-spacing:-.01em;color:#fbf8f0;text-shadow:0 5px 26px rgba(0,0,0,.65)}
+  .cover-title span{display:block}
+  .cover-title .l2{color:var(--gold);text-shadow:0 5px 30px rgba(255,170,20,.32),0 2px 0 rgba(0,0,0,.5)}
+  .cover-rule{display:flex;align-items:center;gap:12px;margin:20px 0 14px;font-size:11px;letter-spacing:.24em;font-weight:800;color:var(--paper)}
+  .cover-rule span{flex:1;height:1px;background:linear-gradient(90deg,var(--gold),rgba(255,196,0,0))}
+  .cover-tagline{margin:0 0 8px;font-family:Georgia,"Times New Roman",serif;font-style:italic;font-size:19px;line-height:1.28;color:#f5eee0}
+  .cover-lede{margin:0 0 20px;font-size:12px;line-height:1.55;letter-spacing:.03em;color:var(--dim);max-width:390px}
+  .pick-label{display:flex;justify-content:space-between;align-items:center;font-size:9px;letter-spacing:.24em;font-weight:800;color:var(--faint);margin:12px 0 6px}
+  .pick-label b{color:var(--dim)}
+  .picks{display:flex;gap:6px;flex-wrap:wrap}
+  .pick{appearance:none;-webkit-appearance:none;border:1px solid var(--line-2);background:rgba(10,13,20,.6);color:var(--dim);padding:7px 11px;font-size:10px;font-weight:800;letter-spacing:.13em;text-transform:uppercase;transition:all .16s ease;display:flex;align-items:center;gap:7px;backdrop-filter:blur(6px)}
+  .pick:hover{border-color:rgba(255,220,140,.5);color:#fff}
+  .pick.on{border-color:var(--gold);color:#0b0c0d;background:linear-gradient(180deg,var(--gold-2),var(--gold));box-shadow:0 4px 18px rgba(255,180,20,.22)}
+  .pick .sw{width:10px;height:10px;border-radius:50%;border:1px solid rgba(255,255,255,.45);flex:none}
+  .pick.on .sw{border-color:rgba(0,0,0,.45)}
+  .pick .cls{font-size:8px;letter-spacing:.1em;opacity:.62;font-weight:700}
+  .cover-actions{display:flex;align-items:center;gap:10px;margin-top:22px;flex-wrap:wrap}
+  .btn{appearance:none;-webkit-appearance:none;border:1px solid var(--line-2);background:rgba(10,13,20,.66);padding:13px 18px;font-size:11px;font-weight:800;letter-spacing:.2em;text-transform:uppercase;transition:transform .15s ease,border-color .15s ease,background .15s ease,box-shadow .15s ease;display:inline-flex;align-items:center;gap:9px;backdrop-filter:blur(8px)}
+  .btn:hover{border-color:rgba(255,220,140,.55);background:rgba(18,22,32,.8);transform:translateY(-1px)}
+  .btn:active{transform:translateY(0) scale(.985)}
+  .btn.primary{border-color:#ffe18a;color:#151006;background:linear-gradient(180deg,var(--gold-2),var(--gold) 62%,#ffb31f);box-shadow:0 8px 28px rgba(255,175,15,.28);font-size:12px;padding:15px 24px}
+  .btn.primary:hover{background:linear-gradient(180deg,#ffe98f,var(--gold) 62%,#ffbd2e);box-shadow:0 10px 34px rgba(255,180,20,.4)}
+  .btn.ghost{color:var(--paper)}
+  .btn.small{padding:8px 12px;font-size:9px;letter-spacing:.16em}
+  .btn .tri{width:0;height:0;border-top:5px solid transparent;border-bottom:5px solid transparent;border-left:8px solid currentColor;display:inline-block}
+  .btn.on{border-color:var(--gold);color:var(--gold)}
+  .cover-foot{margin-top:18px;font-size:9px;letter-spacing:.17em;color:var(--faint);line-height:1.7}
+  .cover-foot b{color:var(--gold)}
+  .cover-badge{position:absolute;right:3.2vw;top:34px;text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
+  .cover-badge .big{font-family:var(--display);font-style:italic;font-size:15px;letter-spacing:.08em;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.7)}
+  .cover-badge .small{font-size:9px;letter-spacing:.24em;color:var(--dim)}
+  .cover-bottom{position:absolute;left:4.2vw;right:3.2vw;bottom:26px;display:flex;justify-content:space-between;align-items:center;gap:14px;pointer-events:none}
+  .cover-frame{margin-left:auto;display:flex;gap:8px;align-items:center;pointer-events:auto}
+  .corner{position:absolute;width:20px;height:20px;border-color:rgba(255,220,140,.55);border-style:solid;border-width:0;pointer-events:none}
+  .corner.tl{left:18px;top:18px;border-left-width:2px;border-top-width:2px} .corner.tr{right:18px;top:18px;border-right-width:2px;border-top-width:2px}
+  .corner.bl{left:18px;bottom:18px;border-left-width:2px;border-bottom-width:2px} .corner.br{right:18px;bottom:18px;border-right-width:2px;border-bottom-width:2px}
+
+  /* ---------- film UI ---------- */
+  #filmUI{position:fixed;inset:0;z-index:14;pointer-events:none}
+  .film-top{position:absolute;left:28px;right:28px;top:20px;display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+  .film-top-right{display:flex;gap:7px;align-items:center;pointer-events:auto;flex-wrap:wrap;justify-content:flex-end}
+  .film-bottom{position:absolute;left:0;right:0;bottom:0;padding:0 28px 22px;pointer-events:none;background:linear-gradient(180deg,rgba(4,6,11,0) 0%,rgba(4,6,11,.7) 55%,rgba(4,6,11,.92) 100%)}
+  .shot-row{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;margin-bottom:10px;pointer-events:none}
+  .shot-now{display:flex;align-items:baseline;gap:12px}
+  .shot-num{font-family:var(--display);font-style:italic;font-size:22px;color:var(--gold);line-height:1}
+  .shot-name{font-family:var(--display);font-style:italic;font-size:26px;letter-spacing:.02em;line-height:1;color:#fbf8f0;text-shadow:0 2px 12px rgba(0,0,0,.65)}
+  .shot-sub{font-size:9px;letter-spacing:.22em;color:var(--dim);font-weight:700}
+  .film-time{font-family:var(--mono);font-size:17px;letter-spacing:.01em;color:#f4efe4;text-shadow:0 2px 10px rgba(0,0,0,.6);white-space:nowrap}
+  .film-time b{color:var(--gold)}
+  .scrub-wrap{position:relative;height:26px;pointer-events:auto;margin:0 0 10px}
+  #scrub{-webkit-appearance:none;appearance:none;width:100%;height:4px;background:linear-gradient(90deg,var(--gold) 0 var(--p,0%),rgba(255,255,255,.2) var(--p,0%) 100%);border-radius:0;outline:none;margin:11px 0 0;cursor:pointer;display:block}
+  #scrub::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:13px;height:19px;background:var(--gold);border:2px solid #fff6d8;border-radius:1px;box-shadow:0 0 14px rgba(255,196,0,.65);cursor:grab}
+  #scrub::-moz-range-thumb{width:13px;height:19px;background:var(--gold);border:2px solid #fff6d8;border-radius:1px;box-shadow:0 0 14px rgba(255,196,0,.65);cursor:grab}
+  .ticks{position:absolute;left:0;right:0;top:18px;height:8px;pointer-events:none}
+  .ticks i{position:absolute;top:0;width:1px;height:8px;background:rgba(255,255,255,.38)}
+  .ticks i.cover{background:var(--gold);height:11px;top:-3px;width:2px;box-shadow:0 0 8px var(--gold)}
+  .film-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;pointer-events:auto}
+  .film-controls .spacer{flex:1}
+  #filmShotMeta{font-size:9px;letter-spacing:.18em;color:var(--faint);margin-left:8px;white-space:nowrap}
+  .export-btn{border-color:rgba(255,196,0,.65);color:var(--gold);background:rgba(40,28,4,.5)}
+  .export-btn:hover{background:rgba(70,48,5,.7)}
+  #filmHint{position:absolute;left:50%;top:88px;transform:translateX(-50%);font-size:9px;letter-spacing:.24em;color:rgba(255,255,255,.55);text-shadow:0 2px 8px #000;pointer-events:none;transition:opacity .6s ease}
+  #filmHint.off{opacity:0}
+
+  /* ---------- drive UI ---------- */
+  #driveUI{position:fixed;inset:0;z-index:14;pointer-events:none}
+  .drive-top{position:absolute;left:26px;right:26px;top:20px;display:flex;justify-content:space-between;align-items:flex-start;gap:14px}
+  .drive-right{display:flex;gap:7px;align-items:center;pointer-events:auto;flex-wrap:wrap;justify-content:flex-end}
+  .drive-clock{display:flex;flex-direction:column;align-items:flex-end;gap:3px;margin-right:10px;pointer-events:none;text-shadow:0 2px 10px rgba(0,0,0,.7)}
+  .drive-clock .clk{font-family:var(--mono);font-size:26px;font-weight:700;color:#fbf8f0;line-height:1}
+  .drive-clock .ph{font-size:9px;letter-spacing:.24em;color:var(--gold);font-weight:800}
+  .speedo-wrap{position:absolute;right:24px;bottom:20px;width:260px;height:260px;pointer-events:none;filter:drop-shadow(0 8px 24px rgba(0,0,0,.55))}
+  #speedo{width:100%;height:100%;display:block}
+  .drive-help{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;pointer-events:none}
+  .drive-help .chip{background:rgba(7,10,16,.52);font-size:9px;letter-spacing:.15em;padding:6px 10px}
+  .drive-help kbd{font-family:var(--mono);font-size:9px;color:#0d0e11;background:var(--gold);padding:1px 5px;border-radius:2px;font-weight:700}
+  .cam-row{position:absolute;left:26px;bottom:24px;display:flex;gap:6px;pointer-events:auto;flex-wrap:wrap;max-width:330px}
+  .cam-row .btn{padding:8px 11px;font-size:9px;letter-spacing:.14em}
+  .drive-toast{position:absolute;left:50%;top:98px;transform:translateX(-50%);padding:9px 16px;background:rgba(7,10,16,.84);border:1px solid var(--line);font-size:10px;letter-spacing:.18em;font-weight:700;color:var(--gold);opacity:0;transition:opacity .3s ease;white-space:nowrap;pointer-events:none;backdrop-filter:blur(8px)}
+  .drive-toast.show{opacity:1}
+  #garage{position:absolute;right:24px;top:86px;width:min(360px,90vw);padding:16px 16px 14px;background:linear-gradient(180deg,rgba(9,12,19,.94),rgba(6,8,14,.9));border:1px solid var(--line);box-shadow:0 18px 60px rgba(0,0,0,.55);pointer-events:auto;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+  #garage .g-title{display:flex;justify-content:space-between;align-items:center;font-size:10px;letter-spacing:.24em;font-weight:800;color:var(--gold);margin-bottom:6px}
+  #garage .g-close{border:0;background:none;color:var(--dim);font-size:16px;line-height:1;padding:2px 4px}
+  #garage h4{margin:0;font-family:var(--display);font-style:italic;font-size:24px;letter-spacing:.02em;color:#fbf8f0}
+  #garage p{margin:4px 0 12px;font-size:10px;letter-spacing:.12em;color:var(--dim);min-height:14px}
+  #garage .g-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:14px}
+  .time-pills{display:flex;gap:0}
+  .time-pills .pick{border-right-width:0} .time-pills .pick:last-child{border-right-width:1px}
+
+  /* ---------- export modal ---------- */
+  #exportModal{position:fixed;inset:0;z-index:40;background:rgba(3,5,9,.86);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+  .export-card{width:min(560px,92vw);padding:28px 28px 24px;background:linear-gradient(180deg,rgba(15,19,28,.98),rgba(7,9,15,.98));border:1px solid var(--line);box-shadow:0 30px 90px rgba(0,0,0,.7)}
+  .export-card .ex-kicker{font-size:9px;letter-spacing:.28em;color:var(--gold);font-weight:800;margin-bottom:8px}
+  .export-card h3{margin:0 0 8px;font-family:var(--display);font-style:italic;font-size:30px;letter-spacing:.02em}
+  .export-card p{margin:0 0 16px;font-size:12px;line-height:1.55;color:var(--dim)}
+  .ex-bar{height:8px;background:rgba(255,255,255,.1);border:1px solid var(--line-2);overflow:hidden;margin:12px 0 9px}
+  #exFill{height:100%;width:0%;background:linear-gradient(90deg,var(--gold),#fff0a8);box-shadow:0 0 18px rgba(255,196,0,.5);transition:width .15s linear}
+  .ex-row{display:flex;justify-content:space-between;font-size:10px;letter-spacing:.16em;color:var(--dim);font-family:var(--mono);gap:12px}
+  .ex-row b{color:var(--paper)}
+  .ex-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
+
+  /* ---------- loader / fatal / toast ---------- */
+  #loader{position:fixed;inset:0;z-index:60;background:#05070b;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;transition:opacity .6s ease}
+  #loader.done{opacity:0;pointer-events:none}
+  .load-logo{font-family:var(--display);font-style:italic;font-size:44px;color:#fbf8f0;letter-spacing:.02em}
+  .load-logo em{font-style:inherit;color:var(--gold)}
+  .loadBar{width:min(280px,60vw);height:2px;background:rgba(255,255,255,.14);overflow:hidden}
+  .loadBar:after{content:"";display:block;width:40%;height:100%;background:var(--gold);animation:slide 1.15s ease-in-out infinite}
+  @keyframes slide{0%{transform:translateX(-110%)}100%{transform:translateX(360%)}}
+  #loadText{font-size:9px;letter-spacing:.3em;color:var(--dim);font-weight:700}
+  #fatal{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;padding:32px;background:#05070b;color:#fff;text-align:center;font-size:14px;line-height:1.6}
+  #fatal.show{display:flex}
+  #toast{position:fixed;left:50%;top:86px;transform:translateX(-50%) translateY(-8px);z-index:30;padding:9px 16px;background:rgba(7,10,16,.9);border:1px solid var(--line);font-size:10px;letter-spacing:.18em;font-weight:800;color:var(--gold);opacity:0;transition:all .25s ease;pointer-events:none;white-space:nowrap;max-width:90vw;text-align:center}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  body.exporting #exportModal{display:flex}
+
+  @media (max-width:1100px){
+    .cover-panel{width:min(460px,52vw);min-width:340px;padding-left:30px}
+    .cover-badge{display:none}
+    .drive-help{display:none}
+    .speedo-wrap{width:220px;height:220px}
+  }
+  @media (max-width:760px){
+    #cover{background:linear-gradient(180deg,rgba(4,6,11,.72) 0%,rgba(4,6,11,.42) 34%,rgba(4,6,11,.9) 68%,rgba(4,6,11,.96) 100%);align-items:flex-end}
+    .cover-panel{width:100%;min-width:0;padding:0 22px 24px;justify-content:flex-end}
+    .cover-title{font-size:clamp(48px,15vw,80px)}
+    .cover-tagline{font-size:16px}.cover-lede{display:none}
+    .cover-foot{display:none}.cover-bottom{display:none}
+    .film-top{left:14px;right:14px;top:12px}.brand .word{font-size:22px}.brand .sub{display:none}.brand .mark{height:28px}
+    .film-bottom{padding:0 14px 14px}.shot-name{font-size:19px}.shot-sub{display:none}.film-time{font-size:14px}
+    .film-controls .btn{padding:9px 10px;font-size:9px}#filmShotMeta{display:none}
+    .drive-top{left:14px;right:14px;top:12px}.drive-clock .clk{font-size:19px}
+    .speedo-wrap{right:8px;bottom:10px;width:180px;height:180px}
+    .cam-row{left:12px;bottom:12px;max-width:52vw}
+    .cam-row .btn{padding:7px 8px;font-size:8px}
+  }
+  @media (max-height:540px){
+    .cover-panel{padding-top:16px;justify-content:center}.cover-title{font-size:clamp(40px,11vh,70px)}
+    .cover-lede,.cover-foot{display:none}.cover-actions{margin-top:12px}.cover-tagline{margin-bottom:8px}
+  }
+</style>
+</head>
+<body class="mode-loading">
+<canvas id="game" aria-label="Shuto Edenfall cinematic racer"></canvas>
+<div id="vignette"></div>
+
+<!-- ================= COVER ================= -->
+<section id="cover" class="hidden" aria-label="Cover">
+  <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+  <div class="cover-badge">
+    <div class="big">FRAME 1062 · 17.707 S</div>
+    <div class="small" id="coverBadgeSub">SAN FRANCISCO · THE FALL</div>
+    <div class="small" style="color:var(--faint)">LIVE RENDERED COVER — NOT A STILL</div>
+  </div>
+  <div class="cover-panel">
+    <div class="eyebrow"><span class="bar"></span>SHUTO EDENFALL // CINEMATIC RUN</div>
+    <h1 class="cover-title"><span>SHUTO</span><span class="l2">EDENFALL</span></h1>
+    <div class="cover-rule">CITIES IN MOTION <span></span></div>
+    <p class="cover-tagline" id="coverTagline">The bay is rising. Outrun the fracture.</p>
+    <p class="cover-lede" id="coverLede">A storm-lit boulevard, a breaking skywalk and a leap across the breached waterfront.</p>
+
+    <div class="pick-label"><b>CHOOSE CITY</b><span>2 WORLDS</span></div>
+    <div class="picks" id="cityPicks">
+      <button class="pick on" type="button" data-city="sf"><span class="sw" style="background:#ffc400"></span>SAN FRANCISCO</button>
+      <button class="pick" type="button" data-city="tokyo"><span class="sw" style="background:#26e6ff"></span>TOKYO</button>
+    </div>
+
+    <div class="pick-label"><b>CHOOSE CAR</b><span id="carPickLabel">AURELIA GT</span></div>
+    <div class="picks" id="carPicks"></div>
+
+    <div class="pick-label"><b>TIME OF DAY</b><span>CHANGES AS YOU DRIVE</span></div>
+    <div class="picks time-pills" id="timePicksCover">
+      <button class="pick on" type="button" data-time="auto">AUTO CYCLE</button>
+      <button class="pick" type="button" data-time="day">DAY</button>
+      <button class="pick" type="button" data-time="night">NIGHT</button>
+    </div>
+
+    <div class="cover-actions">
+      <button class="btn primary" id="playBtn" type="button"><span class="tri"></span>PLAY FILM</button>
+      <button class="btn ghost" id="driveBtn" type="button">DRIVE</button>
+      <button class="btn small ghost" id="coverExportBtn" type="button">EXPORT 4K60</button>
+    </div>
+    <div class="cover-foot"><b>26.0 s</b> FILM · 8 SHOTS · WASD DRIVE · 4K60 WEBCODECS EXPORT · 100% OFFLINE</div>
+  </div>
+  <div class="cover-bottom">
+    <div class="chip"><i></i><span id="coverChip">OFFLINE · WEBGL2 · 60 FPS</span></div>
+    <div class="cover-frame"><span class="chip">NO NETWORK · NO INSTALL · NO SERVER</span></div>
+  </div>
+</section>
+
+<!-- ================= FILM UI ================= -->
+<section id="filmUI" class="hidden" aria-label="Film controls">
+  <div class="film-top">
+    <div class="brand">
+      <span class="mark"></span>
+      <div><div class="word">SHUTO <em>EDENFALL</em></div><div class="sub" id="filmSub">THE FILM · DIRECTOR'S CUT</div></div>
+    </div>
+    <div class="film-top-right">
+      <button class="chip" id="filmCityBtn" type="button" title="Switch city">CITY · <b id="filmCity">SAN FRANCISCO</b></button>
+      <button class="chip" id="filmCarBtn" type="button" title="Switch car">CAR · <b id="filmCar">AURELIA GT</b></button>
+      <span class="chip"><i></i><span id="filmWeather">GOLDEN HOUR</span></span>
+      <button class="btn small ghost" id="filmMute" type="button" title="Mute audio">SOUND ON</button>
+    </div>
+  </div>
+  <div id="filmHint">SPACE PLAY / PAUSE · ← → SCRUB · C CAMERA · M SOUND</div>
+  <div class="film-bottom">
+    <div class="shot-row">
+      <div class="shot-now"><span class="shot-num" id="shotNum">01</span><span><span class="shot-name" id="shotName">ACCELERATION</span><br><span class="shot-sub" id="shotSub">REAR THREE-QUARTER · 0.0–2.3 S</span></span></div>
+      <div class="film-time"><b id="filmClock">00:00.0</b> / 26.0</div>
+    </div>
+    <div class="scrub-wrap">
+      <input id="scrub" type="range" min="0" max="26" step="0.001" value="0" aria-label="Timeline" />
+      <div class="ticks" id="ticks"></div>
+    </div>
+    <div class="film-controls">
+      <button class="btn primary" id="filmPlay" type="button"><span class="tri"></span><span id="filmPlayLabel">PLAY</span></button>
+      <button class="btn" id="filmReplay" type="button">REPLAY</button>
+      <button class="btn" id="filmCover" type="button">COVER · 17.707</button>
+      <button class="btn" id="filmJumpDrive" type="button">TAKE THE WHEEL</button>
+      <span class="spacer"></span>
+      <span id="filmShotMeta">SHOT 1 / 8 · FOV 54°</span>
+      <button class="btn export-btn" id="exportBtn" type="button">EXPORT 4K60 · MP4</button>
+    </div>
+  </div>
+</section>
+
+<!-- ================= DRIVE UI ================= -->
+<section id="driveUI" class="hidden" aria-label="Drive controls">
+  <div class="drive-top">
+    <div class="brand">
+      <span class="mark"></span>
+      <div><div class="word">SHUTO <em>EDENFALL</em></div><div class="sub" id="driveSub">FREE DRIVE · SAN FRANCISCO</div></div>
+    </div>
+    <div class="drive-right">
+      <div class="drive-clock"><span class="clk" id="driveClock">17:20</span><span class="ph" id="drivePhase">GOLDEN HOUR</span></div>
+      <button class="btn small ghost" id="camBtn" type="button">CAM · CHASE</button>
+      <button class="btn small ghost" id="timeCycleBtn" type="button">TIME · AUTO</button>
+      <button class="btn small export-btn" id="driveGarageBtn" type="button">GARAGE</button>
+      <button class="btn small ghost" id="driveFilmBtn" type="button">FILM</button>
+      <button class="btn small ghost" id="driveMute" type="button">SOUND</button>
+    </div>
+  </div>
+  <div class="speedo-wrap"><canvas id="speedo" width="520" height="520"></canvas></div>
+  <div class="drive-help">
+    <span class="chip"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> DRIVE</span>
+    <span class="chip"><kbd>SPACE</kbd> HANDBRAKE</span>
+    <span class="chip"><kbd>C</kbd> CAMERA</span>
+    <span class="chip"><kbd>T</kbd> TIME</span>
+    <span class="chip"><kbd>R</kbd> RESTART</span>
+  </div>
+  <div class="cam-row" id="camRow">
+    <button class="btn on" type="button" data-cam="0">CHASE</button>
+    <button class="btn" type="button" data-cam="1">SIDE</button>
+    <button class="btn" type="button" data-cam="2">FRONT</button>
+    <button class="btn" type="button" data-cam="3">HOOD</button>
+  </div>
+  <div class="drive-toast" id="driveToast"></div>
+  <aside id="garage" class="hidden">
+    <div class="g-title"><span>GARAGE · CITY · TIME</span><button class="g-close" id="garageClose" type="button">×</button></div>
+    <h4 id="garageCarName">AURELIA GT</h4>
+    <p id="garageCarSub">LIQUID YELLOW · MID-ENGINE V8</p>
+    <div class="pick-label"><b>CITY</b><span>SWITCHING RESTARTS THE RUN</span></div>
+    <div class="picks" id="cityPicksDrive">
+      <button class="pick on" type="button" data-city="sf"><span class="sw" style="background:#ffc400"></span>SAN FRANCISCO</button>
+      <button class="pick" type="button" data-city="tokyo"><span class="sw" style="background:#26e6ff"></span>TOKYO</button>
+    </div>
+    <div class="pick-label"><b>CAR</b><span>PAINT + HANDLING</span></div>
+    <div class="picks" id="carPicksDrive"></div>
+    <div class="pick-label"><b>TIME OF DAY</b><span>AUTO CHANGES WITH DISTANCE</span></div>
+    <div class="picks time-pills" id="timePicksDrive">
+      <button class="pick on" type="button" data-time="auto">AUTO CYCLE</button>
+      <button class="pick" type="button" data-time="day">DAY</button>
+      <button class="pick" type="button" data-time="night">NIGHT</button>
+    </div>
+    <div class="g-actions">
+      <button class="btn small" id="driveRestart" type="button">RESTART RUN</button>
+      <button class="btn small" id="driveCoverBtn" type="button">BACK TO COVER</button>
+    </div>
+  </aside>
+</section>
+
+<!-- ================= EXPORT MODAL ================= -->
+<div id="exportModal" class="hidden" role="dialog" aria-modal="true" aria-label="Export film">
+  <div class="export-card">
+    <div class="ex-kicker">4K60 MASTER EXPORT</div>
+    <h3 id="exTitle">Rendering 3840 × 2160 · 60 FPS</h3>
+    <p id="exDesc">The film is rendered frame by frame from the live world, then encoded with WebCodecs into an MP4. Keep this tab in the foreground. Do not close it until the download starts.</p>
+    <div class="ex-bar"><div id="exFill"></div></div>
+    <div class="ex-row"><span id="exFrame">FRAME 0 / 1560</span><span id="exPct">0%</span></div>
+    <div class="ex-row" style="margin-top:6px"><span id="exStage">PREPARING ENCODER</span><span id="exElapsed">00:00</span></div>
+    <div class="ex-actions">
+      <button class="btn ghost" id="exCancel" type="button">CANCEL</button>
+      <button class="btn primary" id="exDownload" type="button" disabled style="opacity:.45">PREPARING…</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<div id="loader"><div class="load-logo">SHUTO <em>EDENFALL</em></div><div class="loadBar"></div><div id="loadText">BUILDING THE CITY</div></div>
+<div id="fatal"></div>
+<noscript><div style="position:fixed;inset:0;z-index:99;background:#05070b;color:#fff;display:flex;align-items:center;justify-content:center;padding:30px;text-align:center">This experience needs JavaScript and WebGL2. Open it in a current desktop Chrome or Edge.</div></noscript>
+
+<script>
+  window.__edenReady = false;
+  window.addEventListener('error', function (e) {
+    if (window.__edenReady) return;
+    var f = document.getElementById('fatal');
+    if (f) { f.classList.add('show'); f.textContent = 'EDENFALL could not start. ' + (e && e.message ? '[' + e.message + ']' : '') + ' Use a current desktop Chrome or Edge with hardware acceleration.'; }
+  }, true);
+  setTimeout(function () { var t = document.getElementById('loadText'); if (t && !window.__edenReady) t.textContent = 'STILL BUILDING · LARGE SCENE'; }, 7000);
+</script>
+<script>
+/*__APP__*/
+</script>
+</body>
+</html>
