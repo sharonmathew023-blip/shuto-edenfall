@@ -3,6 +3,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { GRADE_SHADER, applyGrade } from './grading.js';
 import {
   CITIES, CARS, CAR_SPEC, SHOTS, CUTS, DURATION, FPS, FRAMES, COVER_T, EVENTS, TAKEOFF_T, LANDING_T, TUNNEL_S,
   GAP_START, GAP_END, WORLD_START, WORLD_END, SAFE_S, ROAD_HALF, roadX, roadYaw, roadBaseY, deckY, filmLane,
@@ -56,6 +58,11 @@ composer.addPass(new RenderPass(scene, camera));
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.42, 0.55, 0.94);
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
+const gradePass = new ShaderPass(GRADE_SHADER);
+composer.addPass(gradePass);
+function updateGrade() {
+  applyGrade(gradePass, { cityId: state.cityId, dayMix: state.dayMix, screen: state.screen, time: state.screen === 'film' ? state.filmT : state.worldTime });
+}
 
 /* ============================================================
    STATE
@@ -230,6 +237,7 @@ function poseCarFilm(t, f, phases) {
   car.lights.brakeLight.intensity = braking ? 24 : 0;
   car.lights.tailLight.intensity = braking ? 8 : 5;
   car.lights.headlights.forEach(l => { l.intensity = 820 * (0.2 + 0.8 * (1 - state.dayMix)); });
+  car.lights.beamMat.uniforms.uOpacity.value = lerp(0.015, 0.085, 1 - clamp(state.dayMix, 0, 1));
 }
 function applyFilmCamera(t, f) {
   const cp = cameraForShot(t, f);
@@ -283,6 +291,7 @@ function setFilmTime(t, { seek = false, dt = 0 } = {}) {
 }
 function render() {
   bloomPass.strength = state.screen === 'film' || state.screen === 'cover' ? 0.38 : 0.34;
+  updateGrade();
   composer.render();
 }
 
@@ -413,6 +422,7 @@ function poseCarDrive(dt) {
   car.lights.brakeLight.intensity = braking ? 24 : 0;
   car.lights.tailLight.intensity = braking ? 8 : 5;
   car.lights.headlights.forEach(l => { l.intensity = 820 * (0.3 + 0.7 * (1 - state.dayMix)); });
+  car.lights.beamMat.uniforms.uOpacity.value = lerp(0.02, 0.1, 1 - clamp(state.dayMix, 0, 1));
 }
 function startAirFromLip(d) {
   const speed = Math.max(d.speed, 1), dur = (GAP_END - GAP_START) / speed;
@@ -671,6 +681,7 @@ async function runExport(opts = {}) {
       if (i === 0) setFilmTime(0, { seek: true });
       else setFilmTime(t, { seek: false, dt: 1 / fps });
       fx.setScale(height, camera.fov);
+      updateGrade();
       composer.render();
       if (i % 6 === 0 && !opts.noModal) setExportUI({ stage: `RENDERING · ${pick.label}`, frame: i + 1, frames, pct: (i + 1) / frames, elapsed: (performance.now() - t0) / 1000 });
     };
@@ -873,6 +884,7 @@ function frame(now) {
     else updateDriveCamera(rawDt);
     fx.setScale(renderer.domElement.height, camera.fov);
     bloomPass.strength = 0.34;
+    updateGrade();
     composer.render();
   }
 }

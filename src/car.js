@@ -302,10 +302,50 @@ export function buildCar(def, paintHex) {
 
   root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
 
+  // ---- volumetric headlight beams: additive cones with soft edges, bright near the lamp and fading out ----
+  const beamMat = new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(0.55, 0.7, 0.95) }, uOpacity: { value: 0.08 } },
+    vertexShader: /* glsl */`
+      varying vec3 vWorldPos; varying vec3 vNormal; varying vec2 vUv; varying vec3 vAxis;
+      void main(){
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vNormal = normalize(mat3(modelMatrix) * normal);
+        vAxis = normalize(mat3(modelMatrix) * vec3(0.0, 0.0, -1.0));
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uColor; uniform float uOpacity;
+      varying vec3 vWorldPos; varying vec3 vNormal; varying vec2 vUv; varying vec3 vAxis;
+      void main(){
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        // only show the beam when the eye is in front of the lamp, so the chase camera never sees a cone from behind;
+        // fade it when the eye looks straight down the beam so a front camera never gets a white wall
+        float d = dot(V, normalize(vAxis));
+        float facing = smoothstep(-0.1, 0.4, d) * (1.0 - 0.85 * smoothstep(0.78, 0.99, d));
+        float core = pow(clamp(1.0 - abs(dot(normalize(vNormal), V)), 0.0, 1.0), 1.5);
+        float fall = smoothstep(0.0, 0.82, vUv.y);
+        float a = core * fall * facing * uOpacity;
+        if (a < 0.002) discard;
+        gl_FragColor = vec4(uColor * a, 1.0);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  });
+  const beamGeo = new THREE.CylinderGeometry(0.08, 1.9, 12, 16, 1, true);
+  beamGeo.rotateX(Math.PI / 2); beamGeo.translate(0, 0, -6);
+  for (const sx of [-1, 1]) {
+    const beam = new THREE.Mesh(beamGeo, beamMat);
+    beam.position.set(sx * 0.6, 0.56, -length * 0.5 + 0.02);
+    beam.rotation.x = -0.03;
+    beam.renderOrder = 5; beam.frustumCulled = false;
+    root.add(beam);
+  }
+
   return {
     root, body, hubs, length, width, style, def, paintHex,
     mats: { paint, carbon, glass, black, rubber, chrome, rimMat, discMat, caliperMat, headMat, tailMat, accentMat },
-    lights: { headlights, tailLight, brakeLight },
+    lights: { headlights, tailLight, brakeLight, beamMat },
     wheelR: R,
   };
 }
