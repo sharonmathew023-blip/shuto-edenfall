@@ -1072,20 +1072,14 @@ export function createWorld(scene, cityId) {
 
   /* ---------- volumetric light: lamp shafts + low bay mist ---------- */
   const shaftMat = new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: lampColor.clone().multiplyScalar(0.2) }, uOpacity: { value: 0 }, uTime: { value: 0 } },
+    uniforms: { uColor: { value: new THREE.Color() }, uOpacity: { value: 0 }, uTime: { value: 0 } },
     vertexShader: /* glsl */`
       varying vec3 vWorldPos; varying vec3 vNormal; varying vec2 vUv;
       void main(){
         vUv = uv;
-        vec4 wp = vec4(position, 1.0);
-        vec3 n = normal;
-        #ifdef USE_INSTANCING
-          wp = instanceMatrix * wp;
-          n = mat3(instanceMatrix) * n;
-        #endif
-        wp = modelMatrix * wp;
+        vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
-        vNormal = normalize(mat3(modelMatrix) * n);
+        vNormal = mat3(modelMatrix) * mat3(instanceMatrix) * normal;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
     fragmentShader: /* glsl */`
@@ -1095,16 +1089,13 @@ export function createWorld(scene, cityId) {
       float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y); }
       void main(){
         vec3 V = normalize(cameraPosition - vWorldPos);
-        // soft cone silhouette: bright where the cone shell turns away from the eye, faded at the rim
-        float rim = 1.0 - abs(dot(normalize(vNormal), V));
-        float core = pow(clamp(rim, 0.0, 1.0), 1.35);
+        // soft cone silhouette: bright where the cone shell turns away from the eye
+        float core = pow(1.0 - abs(dot(normalize(vNormal), V)), 1.35);
         // fade at the ground and just below the lamp head so no hard cap shows
         float fall = smoothstep(0.0, 0.72, vUv.y) * smoothstep(1.0, 0.9, vUv.y);
         // drifting rain mist streaks inside the beam
         float mist = 0.62 + 0.62 * vnoise(vec2(vWorldPos.x * 0.06 + vWorldPos.z * 0.045, vWorldPos.y * 0.16 - uTime * 0.42));
-        float a = core * fall * mist * uOpacity;
-        if (a < 0.003) discard;
-        gl_FragColor = vec4(uColor * a, 1.0);
+        gl_FragColor = vec4(uColor, core * fall * mist * uOpacity);
       }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   });
@@ -1113,14 +1104,14 @@ export function createWorld(scene, cityId) {
   lampPositions.forEach((o, i) => {
     const x = roadX(o.s) + o.side * (ROAD_HALF + 3.1), y = roadBaseY(o.s) + 0.16, yaw = roadYaw(o.s) + (o.side > 0 ? 0 : Math.PI);
     // cone apex sits at the lamp head, mouth reaches the road
-    _dummy.position.set(x + Math.cos(yaw) * 2.52, y + 8.0 - 4.2, -o.s - Math.sin(yaw) * 2.52);
-    _dummy.rotation.set(0, yaw, 0); _dummy.scale.set(1, 1, 1); _dummy.updateMatrix(); shafts.setMatrixAt(i, _dummy.matrix);
+    _dummy.position.set(x + Math.cos(yaw) * 2.52, y + 3.8, -o.s - Math.sin(yaw) * 2.52);
+    _dummy.rotation.set(0, yaw, 0); _dummy.updateMatrix(); shafts.setMatrixAt(i, _dummy.matrix);
   });
   shafts.frustumCulled = false; shafts.renderOrder = 5; group.add(shafts);
 
   // low mist banks drifting across the bay (kept to the water side so the road stays clear)
   const mistMat = new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(0x8fa6c4) }, uOpacity: { value: 0 }, uTime: { value: 0 } },
+    uniforms: { uColor: { value: new THREE.Color() }, uOpacity: { value: 0 }, uTime: { value: 0 } },
     vertexShader: /* glsl */`
       varying vec3 vWorldPos; varying vec2 vUv;
       void main(){
@@ -1141,7 +1132,7 @@ export function createWorld(scene, cityId) {
         float n2 = fbm(p * 2.3 - vec2(uTime * 0.017, uTime * 0.004));
         float m = smoothstep(0.42, 0.78, n * 0.7 + n2 * 0.42);
         float edge = smoothstep(0.0, 0.3, vUv.x) * smoothstep(1.0, 0.7, vUv.x) * smoothstep(0.0, 0.3, vUv.y) * smoothstep(1.0, 0.7, vUv.y);
-        gl_FragColor = vec4(uColor * (m * edge * uOpacity), 1.0);
+        gl_FragColor = vec4(uColor, m * edge * uOpacity);
       }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   });
@@ -1338,10 +1329,10 @@ export function createWorld(scene, cityId) {
     for (const p of refs.tunnelPools) p.opacity = 0.5;
     // volumetric lamp shafts and bay mist: strong at night, faint in daylight
     const shaftK = smooth(0.1, 0.8, night);
-    shaftMat.uniforms.uOpacity.value = lerp(0.02, 0.17, shaftK) * (city.id === 'tokyo' ? 1.0 : 1.05);
+    shaftMat.uniforms.uOpacity.value = lerp(0.02, 0.17, shaftK);
     shaftMat.uniforms.uColor.value.copy(lampColor).multiplyScalar(lerp(0.08, 0.18, shaftK));
-    mistMat.uniforms.uOpacity.value = lerp(0.045, 0.13, night) * (city.id === 'tokyo' ? 1.1 : 0.9);
-    mistMat.uniforms.uColor.value.copy(scene.fog.color).lerp(tmp.set(city.id === 'tokyo' ? 0x9a8fd0 : 0xb9c4d6), 0.3 + 0.25 * night);
+    mistMat.uniforms.uOpacity.value = lerp(0.045, 0.13, night);
+    mistMat.uniforms.uColor.value.copy(scene.fog.color).lerp(tmp.set(city.id === 'tokyo' ? 0x9a8fd0 : 0xb9c4d6), 0.4);
     heroGlassMat.opacity = lerp(0.68, 0.46, night); heroGlassMat.color.copy(tmp.set(city.id === 'tokyo' ? 0xffb1d8 : 0x9fd2db)).lerp(tmp.clone().set(0x1b2c44), night * 0.65);
     heroGlassMat.emissive = heroGlassMat.emissive || new THREE.Color(); heroGlassMat.emissive.setRGB(0.05 * night, 0.07 * night, 0.12 * night);
     // distant landmarks

@@ -62,6 +62,7 @@ const gradePass = new ShaderPass(GRADE_SHADER);
 composer.addPass(gradePass);
 function updateGrade() {
   applyGrade(gradePass, { cityId: state.cityId, dayMix: state.dayMix, screen: state.screen, time: state.screen === 'film' ? state.filmT : state.worldTime });
+  car.lights.beamMat.uniforms.uOpacity.value = lerp(0.02, 0.09, 1 - clamp(state.dayMix, 0, 1));
 }
 
 /* ============================================================
@@ -237,7 +238,6 @@ function poseCarFilm(t, f, phases) {
   car.lights.brakeLight.intensity = braking ? 24 : 0;
   car.lights.tailLight.intensity = braking ? 8 : 5;
   car.lights.headlights.forEach(l => { l.intensity = 820 * (0.2 + 0.8 * (1 - state.dayMix)); });
-  car.lights.beamMat.uniforms.uOpacity.value = lerp(0.015, 0.085, 1 - clamp(state.dayMix, 0, 1));
 }
 function applyFilmCamera(t, f) {
   const cp = cameraForShot(t, f);
@@ -422,7 +422,6 @@ function poseCarDrive(dt) {
   car.lights.brakeLight.intensity = braking ? 24 : 0;
   car.lights.tailLight.intensity = braking ? 8 : 5;
   car.lights.headlights.forEach(l => { l.intensity = 820 * (0.3 + 0.7 * (1 - state.dayMix)); });
-  car.lights.beamMat.uniforms.uOpacity.value = lerp(0.02, 0.1, 1 - clamp(state.dayMix, 0, 1));
 }
 function startAirFromLip(d) {
   const speed = Math.max(d.speed, 1), dur = (GAP_END - GAP_START) / speed;
@@ -883,9 +882,7 @@ function frame(now) {
     if (!state.garageOpen) updateDriveStep(rawDt);
     else updateDriveCamera(rawDt);
     fx.setScale(renderer.domElement.height, camera.fov);
-    bloomPass.strength = 0.34;
-    updateGrade();
-    composer.render();
+    render();
   }
 }
 

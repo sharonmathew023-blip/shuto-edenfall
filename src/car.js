@@ -311,8 +311,8 @@ export function buildCar(def, paintHex) {
         vUv = uv;
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
-        vNormal = normalize(mat3(modelMatrix) * normal);
-        vAxis = normalize(mat3(modelMatrix) * vec3(0.0, 0.0, -1.0));
+        vNormal = mat3(modelMatrix) * normal;
+        vAxis = mat3(modelMatrix) * vec3(0.0, 0.0, -1.0);
         gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
     fragmentShader: /* glsl */`
@@ -320,15 +320,13 @@ export function buildCar(def, paintHex) {
       varying vec3 vWorldPos; varying vec3 vNormal; varying vec2 vUv; varying vec3 vAxis;
       void main(){
         vec3 V = normalize(cameraPosition - vWorldPos);
-        // only show the beam when the eye is in front of the lamp, so the chase camera never sees a cone from behind;
-        // fade it when the eye looks straight down the beam so a front camera never gets a white wall
+        // the beam is visible only from the lamp side (so the chase camera never sees a cone from behind),
+        // and fades when the eye looks straight down the beam
         float d = dot(V, normalize(vAxis));
         float facing = smoothstep(-0.1, 0.4, d) * (1.0 - 0.85 * smoothstep(0.78, 0.99, d));
-        float core = pow(clamp(1.0 - abs(dot(normalize(vNormal), V)), 0.0, 1.0), 1.5);
-        float fall = smoothstep(0.0, 0.82, vUv.y);
-        float a = core * fall * facing * uOpacity;
-        if (a < 0.002) discard;
-        gl_FragColor = vec4(uColor * a, 1.0);
+        float core = pow(1.0 - abs(dot(normalize(vNormal), V)), 1.5);
+        float a = core * smoothstep(0.0, 0.82, vUv.y) * facing * uOpacity;
+        gl_FragColor = vec4(uColor, a);
       }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   });
