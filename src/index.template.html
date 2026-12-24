@@ -25,16 +25,32 @@
   .tc-pad{position:absolute;bottom:max(14px,env(safe-area-inset-bottom));display:flex;gap:10px;pointer-events:none}
   .tc-steer{left:max(12px,env(safe-area-inset-left))}
   .tc-pedals{right:max(12px,env(safe-area-inset-right));display:grid;grid-template-columns:64px 86px;gap:8px;align-items:end;justify-items:center}
-  .tc-btn{pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,220,140,.35);background:rgba(7,10,16,.5);color:#fbf8f0;font-family:var(--display);font-style:italic;font-weight:900;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 6px 22px rgba(0,0,0,.45)}
-  .tc-btn.on,.tc-btn:active{background:rgba(255,196,0,.88);color:#141005;border-color:#ffe18a}
-  .tc-btn.steer{width:74px;height:74px;font-size:30px;border-radius:14px}
-  .tc-btn.gas{width:86px;height:86px;border-radius:50%;font-size:14px;letter-spacing:.06em;background:rgba(255,196,0,.24);border-color:rgba(255,214,90,.7)}
-  .tc-btn.brake{width:64px;height:64px;border-radius:50%;font-size:11px;letter-spacing:.04em}
-  .tc-btn.hand{width:56px;height:56px;border-radius:50%;font-size:9px;letter-spacing:.04em;grid-column:1;grid-row:1}
-  .tc-btn.brake{grid-column:1;grid-row:2}
-  .tc-btn.gas{grid-column:2;grid-row:1 / span 2;align-self:end}
+  .tc-btn{pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,220,140,.3);background:linear-gradient(180deg,rgba(24,31,45,.78),rgba(7,10,16,.68));color:#fbf8f0;font-family:var(--display);font-style:italic;font-weight:900;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 10px 26px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.14);transition:transform .07s ease,background .12s ease,border-color .12s ease,box-shadow .12s ease,color .12s ease}
+  .tc-btn.on,.tc-btn:active{transform:scale(.95)}
+  .tc-btn.steer{width:74px;height:74px;border-radius:20px}
+  .tc-btn.steer svg{width:30px;height:30px;display:block}
+  .tc-btn.steer.on,.tc-btn.steer:active{background:linear-gradient(180deg,#ffe49a,#ffc400 68%,#ffb31f);color:#151006;border-color:#fff0b8;box-shadow:0 0 26px rgba(255,196,0,.5),inset 0 1px 0 rgba(255,255,255,.6)}
+  .tc-btn.gas{width:86px;height:86px;border-radius:50%;font-size:14px;letter-spacing:.05em;grid-column:2;grid-row:1 / span 2;align-self:end;color:#171006;border-color:#ffe9a8;background:radial-gradient(circle at 36% 28%, #fff0b8 0%, #ffd24a 34%, #ffc400 62%, #f09a10 100%);box-shadow:0 10px 28px rgba(255,170,15,.38),inset 0 2px 0 rgba(255,255,255,.6),inset 0 -6px 14px rgba(140,80,0,.35)}
+  .tc-btn.gas.on,.tc-btn.gas:active{background:radial-gradient(circle at 36% 28%, #fffbe6 0%, #ffe680 40%, #ffd21f 100%);box-shadow:0 0 34px rgba(255,205,40,.75),inset 0 2px 0 rgba(255,255,255,.8)}
+  .tc-btn.brake{width:64px;height:64px;border-radius:50%;font-size:11px;letter-spacing:.04em;grid-column:1;grid-row:2;color:#ffd9d2;border-color:rgba(228,68,47,.5);background:linear-gradient(180deg,rgba(70,24,18,.78),rgba(20,8,8,.7));box-shadow:0 8px 22px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,190,170,.18)}
+  .tc-btn.brake.on,.tc-btn.brake:active{background:linear-gradient(180deg,#ff9276,#e4442f 70%,#c5301d);color:#1a0605;border-color:#ffc2b0;box-shadow:0 0 26px rgba(228,68,47,.6)}
+  .tc-btn.hand{width:56px;height:56px;border-radius:50%;font-size:9px;grid-column:1;grid-row:1;color:rgba(251,248,240,.82);font-style:normal;font-family:var(--sans);font-weight:800;letter-spacing:.12em}
+  .tc-btn.hand.on,.tc-btn.hand:active{background:linear-gradient(180deg,#ffe49a,#ffc400 68%,#ffb31f);color:#151006;border-color:#fff0b8;box-shadow:0 0 24px rgba(255,196,0,.45)}
   body.touch .cam-row,body.touch .drive-help,body.touch #filmHint{display:none}
-  body.touch .speedo-wrap{left:50%;right:auto;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 162px);transform:translateX(-50%);width:clamp(100px,22vmin,160px);height:clamp(100px,22vmin,160px)}
+  body.touch .speedo-wrap{left:50%;right:auto;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 162px);transform:translateX(-50%);width:clamp(100px,22vmin,160px);height:clamp(100px,22vmin,160px);filter:drop-shadow(0 8px 20px rgba(0,0,0,.6))}
+  body.touch .drive-top{left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));gap:6px;flex-wrap:wrap}
+  body.touch .drive-top .brand .sub{display:none}
+  body.touch .drive-top .brand .word{font-size:20px}
+  body.touch .drive-top .brand .mark{height:26px;width:5px}
+  body.touch .drive-clock{position:absolute;right:0;top:0;margin:0;gap:1px}
+  body.touch .drive-clock .clk{font-size:20px}
+  body.touch .drive-clock .ph{font-size:8px;letter-spacing:.18em}
+  body.touch .drive-right{width:100%;margin-top:36px;gap:6px;justify-content:flex-start}
+  body.touch .drive-right .btn.small{border-radius:999px;padding:7px 12px;min-height:34px;font-size:9px;letter-spacing:.1em;background:linear-gradient(180deg,rgba(16,21,32,.72),rgba(6,9,15,.62));border-color:rgba(255,220,140,.24);box-shadow:0 4px 14px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.08);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+  body.touch .drive-right .btn.small.export-btn{background:linear-gradient(180deg,#ffe08a,#ffc400 70%,#ffb31f);color:#151006;border-color:#fff0b8}
+  body.touch .film-top{left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));flex-wrap:wrap;gap:8px}
+  body.touch .film-top-right{gap:6px}
+  body.touch .film-top-right .chip,body.touch .film-top-right .btn.small{border-radius:999px;padding:7px 10px;min-height:32px;font-size:8.5px;letter-spacing:.08em;background:linear-gradient(180deg,rgba(16,21,32,.72),rgba(6,9,15,.62));backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
   #vignette{position:fixed;inset:0;pointer-events:none;z-index:2;background:
     radial-gradient(ellipse at 50% 46%, rgba(0,0,0,0) 48%, rgba(2,4,9,.52) 100%),
     linear-gradient(180deg, rgba(2,4,9,.34) 0%, rgba(2,4,9,0) 17%, rgba(2,4,9,0) 75%, rgba(2,4,9,.46) 100%)}
@@ -346,14 +362,14 @@
   </div>
   <div class="cam-row" id="camRow">
     <button class="btn on" type="button" data-cam="0">CHASE</button>
-    <button class="btn" type="button" data-cam="1">SIDE</button>
-    <button class="btn" type="button" data-cam="2">FRONT</button>
-    <button class="btn" type="button" data-cam="3">HOOD</button>
+    <button class="btn" type="button" data-cam="1">COCKPIT</button>
+    <button class="btn" type="button" data-cam="2">HOOD</button>
+    <button class="btn" type="button" data-cam="3">TOP</button>
   </div>
   <div id="touchCtrl" aria-label="Touch driving controls">
     <div class="tc-pad tc-steer">
-      <button class="tc-btn steer" type="button" data-key="KeyA" aria-label="Steer left">&#9664;</button>
-      <button class="tc-btn steer" type="button" data-key="KeyD" aria-label="Steer right">&#9654;</button>
+      <button class="tc-btn steer" type="button" data-key="KeyA" aria-label="Steer left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 4 7 12l8.5 8" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="tc-btn steer" type="button" data-key="KeyD" aria-label="Steer right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4 17 12l-8.5 8" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
     <div class="tc-pad tc-pedals">
       <button class="tc-btn hand" type="button" data-key="Space" aria-label="Handbrake">HAND</button>

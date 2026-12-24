@@ -21,6 +21,7 @@ import { exportFilm, downloadBlob, pickCodec } from './exporter.js';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const TEST = params.has('test');
+const HQ = params.has('hq');
 
 /* ============================================================
    RENDERER
@@ -36,14 +37,15 @@ try {
   const f = $('fatal'); f.classList.add('show'); f.textContent = 'EDENFALL could not start: ' + (err && err.message ? err.message : 'WebGL2 is not available') + '. Use a current browser with hardware acceleration.';
   throw err;
 }
-const MAX_DPR = params.has('hq') ? 2 : (IS_TOUCH ? 1.0 : 1.35);
+const MAX_DPR = HQ ? 2 : (IS_TOUCH ? 1.0 : 1.35);
 let curDPR = Math.min(window.devicePixelRatio || 1, MAX_DPR);
 renderer.setPixelRatio(curDPR);
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
-renderer.shadowMap.enabled = true;
+// shadows are costly on phone GPUs; touch devices start without them (pass ?hq to force them back)
+renderer.shadowMap.enabled = HQ || !IS_TOUCH;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
@@ -62,6 +64,25 @@ composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 const gradePass = new ShaderPass(GRADE_SHADER);
 composer.addPass(gradePass);
+/* Adaptive resolution for touch devices: start lower in landscape, then step down while FPS is low. */
+let qualityScale = IS_TOUCH && !HQ && window.innerWidth > window.innerHeight ? 0.8 : 1;
+function targetDPR() { return Math.min(window.devicePixelRatio || 1, MAX_DPR) * qualityScale; }
+function applyPixelRatio() {
+  curDPR = targetDPR();
+  renderer.setPixelRatio(curDPR); renderer.setSize(window.innerWidth, window.innerHeight, false);
+  composer.setPixelRatio(curDPR); composer.setSize(window.innerWidth, window.innerHeight);
+}
+let perfAcc = 0, perfN = 0;
+function adaptQuality(dt) {
+  if (!IS_TOUCH || HQ || state.screen === 'cover' || state.exporting) return;
+  perfAcc += dt; perfN++;
+  if (perfAcc < 1.2) return;
+  const avg = perfAcc / perfN; perfAcc = 0; perfN = 0;
+  let next = qualityScale;
+  if (avg > 1 / 38 && qualityScale > 0.55) next = Math.max(0.55, qualityScale - 0.12);
+  else if (avg < 1 / 56 && qualityScale < 1) next = Math.min(1, qualityScale + 0.05);
+  if (Math.abs(next - qualityScale) > 1e-3) { qualityScale = next; applyPixelRatio(); }
+}
 function updateGrade() {
   applyGrade(gradePass, { cityId: state.cityId, dayMix: state.dayMix, screen: state.screen, time: state.screen === 'film' ? state.filmT : state.worldTime });
   car.lights.beamMat.uniforms.uOpacity.value = lerp(0.02, 0.09, 1 - clamp(state.dayMix, 0, 1));
@@ -118,6 +139,7 @@ function refreshModeBody() {
   $('filmUI').classList.toggle('hidden', state.screen !== 'film');
   $('driveUI').classList.toggle('hidden', state.screen !== 'drive');
   if (state.screen !== 'drive') { state.garageOpen = false; $('garage').classList.add('hidden'); }
+  if (car && state.screen !== 'drive') car.root.visible = true;
   $('filmMute').textContent = state.muted ? 'SOUND OFF' : 'SOUND ON';
   $('driveMute').textContent = state.muted ? 'SOUND OFF' : 'SOUND ON';
 }
@@ -196,7 +218,7 @@ function selectTimeMode(mode) {
   if (!['auto', 'day', 'night'].includes(mode)) return;
   state.timeMode = mode; syncPickStates();
   const label = mode === 'auto' ? 'AUTO CYCLE' : mode === 'day' ? 'DAY' : 'NIGHT';
-  $('timeCycleBtn').textContent = 'TIME · ' + label;
+  $('timeCycleBtn').textContent = timeBtnLabel();
   if (state.screen === 'drive') { initDriveDay(); }
   else { setFilmTime(state.screen === 'cover' ? COVER_T : state.filmT, { seek: true }); }
   showToast(mode === 'auto' ? 'TIME · AUTO CYCLE (DAY → NIGHT WITH DISTANCE)' : `TIME · ${label}`);
@@ -363,7 +385,12 @@ function filmAudioState(f) {
 /* ============================================================
    DRIVE MODE
    ============================================================ */
-const CAM_NAMES = ['CHASE', 'SIDE', 'FRONT', 'HOOD'];
+const CAM_NAMES = ['CHASE', 'COCKPIT', 'HOOD', 'TOP'];
+function camBtnLabel() { return IS_TOUCH ? CAM_NAMES[state.camMode] : 'CAM · ' + CAM_NAMES[state.camMode]; }
+function timeBtnLabel() {
+  const l = state.timeMode === 'auto' ? 'AUTO' : state.timeMode === 'day' ? 'DAY' : 'NIGHT';
+  return IS_TOUCH ? l : 'TIME · ' + l;
+}
 function driveAutoDay(s) {
   const c = world.city;
   return lerp(c.driveDay[0], c.driveDay[1], clamp((s - WORLD_START) / (WORLD_END - WORLD_START), 0, 1));
@@ -385,7 +412,7 @@ function initDrive() {
   state.camMode = 0; syncPickStates();
   initDriveDay();
   fx.resetDrive(x0, z0);
-  $('camBtn').textContent = 'CAM · CHASE';
+  $('camBtn').textContent = camBtnLabel();
   $('driveClock').textContent = timeOfDayInfo(world.city, state.dayMix).clock;
   $('drivePhase').textContent = timeOfDayInfo(world.city, state.dayMix).name;
   state.speedoDrawn.kmh = -1;
@@ -520,28 +547,36 @@ function updateDriveCamera(dt, snap = false) {
   const cx = d.x, cy = d.y, cz = d.z;
   let px, py, pz, lx, ly, lz, fov;
   const mode = state.camMode;
+  if (car && car.root.visible === (mode === 1)) car.root.visible = mode !== 1;
   if (mode === 0) {
-    const behind = 7.5 + clamp(kmh / 300, 0, 1) * 1.0, high = 2.35 + clamp(kmh / 300, 0, 1) * 0.15;
+    // close chase: just behind the rear wing
+    const behind = 4.9 + clamp(kmh / 300, 0, 1) * 0.9, high = 1.95 + clamp(kmh / 300, 0, 1) * 0.12;
     px = cx - fx * behind; py = cy + high; pz = cz - fz * behind;
-    lx = cx + fx * (5.2 + kmh / 45); ly = cy + 1.0; lz = cz + fz * (5.2 + kmh / 45);
-    fov = 56 + clamp(kmh / 280, 0, 1) * 5;
+    lx = cx + fx * (4.6 + kmh / 50); ly = cy + 0.85; lz = cz + fz * (4.6 + kmh / 50);
+    fov = 58 + clamp(kmh / 280, 0, 1) * 5;
   } else if (mode === 1) {
-    px = cx + rx * 8.0 + fx * 0.35; py = cy + 1.45; pz = cz + rz * 8.0 + fz * 0.35;
-    lx = cx; ly = cy + 0.72; lz = cz; fov = 43;
+    // cockpit: first-person from the driver seat; the car shell is hidden so the cabin does not block the view
+    px = cx + rx * -0.33 - fx * 0.05; py = cy + 0.9; pz = cz + rz * -0.33 - fz * 0.05;
+    lx = px + fx * 14; ly = py - 0.22; lz = pz + fz * 14;
+    fov = 68 + clamp(kmh / 280, 0, 1) * 8;
   } else if (mode === 2) {
-    px = cx + fx * 7.0 + rx * 2.15; py = cy + 1.38; pz = cz + fz * 7.0 + rz * 2.15;
-    lx = cx + rx * -0.35; ly = cy + 0.62; lz = cz + rz * -0.35; fov = 47;
-  } else {
+    // hood mount: close to the nose, low over the road
     px = cx + fx * 0.42 - rx * 0.36; py = cy + 1.19; pz = cz + fz * 0.42 - rz * 0.36;
     lx = px + fx * 24; ly = py - 1.35; lz = pz + fz * 24; fov = 63;
+  } else {
+    // top-down: above the car, slightly behind, road scrolls up the screen
+    px = cx - fx * 2.2; py = cy + 13.0; pz = cz - fz * 2.2;
+    lx = cx + fx * 3.0; ly = cy; lz = cz + fz * 3.0; fov = 45;
   }
-  if (snap || d.camSnap || !Number.isFinite(d.camPos.x) || d.camPos.lengthSq() === 0) {
+  if (snap || mode === 1 || d.camSnap || !Number.isFinite(d.camPos.x) || d.camPos.lengthSq() === 0) {
     d.camPos.set(px, py, pz); d.camLook.set(lx, ly, lz); d.camSnap = false;
   } else {
     const kp = 1 - Math.exp(-9.5 * dt), kl = 1 - Math.exp(-12 * dt);
     d.camPos.lerp(_v.set(px, py, pz), kp); d.camLook.lerp(_v2.set(lx, ly, lz), kl);
   }
-  camera.position.copy(d.camPos); camera.up.set(0, 1, 0); camera.lookAt(d.camLook);
+  camera.position.copy(d.camPos);
+  if (mode === 3) camera.up.set(fx, 0, fz); else camera.up.set(0, 1, 0);
+  camera.lookAt(d.camLook);
   { const fwd = camera.getWorldDirection(new THREE.Vector3()); heroFill.position.set(d.camPos.x + fwd.x * 2.2, d.camPos.y + 1.35, d.camPos.z + fwd.z * 2.2); heroFill.intensity = lerp(40, 70, 1 - clamp(state.dayMix, 0, 1)); }
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   camera.updateMatrixWorld();
@@ -550,7 +585,7 @@ function updateDriveCamera(dt, snap = false) {
 function cycleDriveCam() {
   state.camMode = (state.camMode + 1) % 4;
   if (state.drive) state.drive.camSnap = true;
-  $('camBtn').textContent = 'CAM · ' + CAM_NAMES[state.camMode];
+  $('camBtn').textContent = camBtnLabel();
   syncPickStates();
 }
 function updateDriveStep(dt) {
@@ -792,7 +827,7 @@ function bindUI() {
   });
 
   $('camBtn').addEventListener('click', cycleDriveCam);
-  document.querySelectorAll('#camRow [data-cam]').forEach(b => b.addEventListener('click', () => { state.camMode = parseInt(b.dataset.cam, 10); if (state.drive) state.drive.camSnap = true; $('camBtn').textContent = 'CAM · ' + CAM_NAMES[state.camMode]; syncPickStates(); }));
+  document.querySelectorAll('#camRow [data-cam]').forEach(b => b.addEventListener('click', () => { state.camMode = parseInt(b.dataset.cam, 10); if (state.drive) state.drive.camSnap = true; $('camBtn').textContent = camBtnLabel(); syncPickStates(); }));
   $('timeCycleBtn').addEventListener('click', () => selectTimeMode(state.timeMode === 'auto' ? 'day' : state.timeMode === 'day' ? 'night' : 'auto'));
   const toggleGarage = (force) => { if (state.screen !== 'drive') return; state.garageOpen = force ?? !state.garageOpen; $('garage').classList.toggle('hidden', !state.garageOpen); };
   $('driveGarageBtn').addEventListener('click', () => toggleGarage());
@@ -863,7 +898,7 @@ function toggleMute() {
 function onResize() {
   if (state.exporting) return;
   const w = window.innerWidth, h = window.innerHeight;
-  curDPR = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+  curDPR = targetDPR();
   renderer.setPixelRatio(curDPR); renderer.setSize(w, h, false);
   composer.setPixelRatio(curDPR); composer.setSize(w, h);
   camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -879,6 +914,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   if (state.exporting) return;
   const rawDt = lastNow ? Math.min(0.06, Math.max(0.001, (now - lastNow) / 1000)) : 0.016; lastNow = now;
+  adaptQuality(rawDt);
   state.worldTime += rawDt;
   if (state.screen === 'cover') {
     // clean, genuine cover frame: the world is held at 17.707 s
@@ -921,7 +957,7 @@ function boot() {
   refreshPlayButton();
   state.screen = 'cover'; state.cover = true; state.playing = false;
   refreshModeBody(); syncPickStates();
-  $('timeCycleBtn').textContent = 'TIME · ' + (state.timeMode === 'auto' ? 'AUTO' : state.timeMode.toUpperCase());
+  $('timeCycleBtn').textContent = timeBtnLabel();
   setFilmTime(COVER_T, { seek: true });
   // wait one frame so fonts/layout settle, then reveal the cover
   requestAnimationFrame(() => {
@@ -944,7 +980,7 @@ window.__eden = {
   setFilmTime, render, sampleFilm: (t) => sampleFilm(filmData, t), cameraForShot,
   stepDrive: (seconds, over = {}) => { const saved = {}; for (const k in over) { saved[k] = keys[k]; keys[k] = over[k]; } const n = Math.max(1, Math.round(seconds / 0.016)); for (let i = 0; i < n; i++) { state.worldTime += seconds / n; updateDriveStep(seconds / n); } for (const k in saved) keys[k] = saved[k]; render(); return window.__eden.getDriveInfo(); },
   getDriveInfo() { const d = state.drive; if (!d) return null; const fa = car ? car.hubs.filter(h => h.front).map(h => Number(h.pivot.rotation.y.toFixed(3))) : []; return { x: +d.x.toFixed(2), z: +d.z.toFixed(2), s: +(-d.z).toFixed(1), kmh: +(Math.abs(d.speed) * 3.6).toFixed(1), steer: +d.steer.toFixed(3), air: !!d.air, dayMix: +state.dayMix.toFixed(3), camMode: state.camMode, spin: d.spins.map(v => +v.toFixed(2)), frontAngles: fa }; },
-  get info() { return { city: state.cityId, car: CARS[state.carIdx].id, screen: state.screen, filmT: +state.filmT.toFixed(3), playing: state.playing, dayMix: +state.dayMix.toFixed(3), dpr: renderer.getPixelRatio(), size: [renderer.domElement.width, renderer.domElement.height], calls: renderer.info.render.calls, tris: renderer.info.render.triangles, counts: world ? world.counts : null, fx: fx ? { add: fx.add.count, alpha: fx.alpha.count } : null }; },
+  get info() { return { city: state.cityId, car: CARS[state.carIdx].id, screen: state.screen, filmT: +state.filmT.toFixed(3), playing: state.playing, dayMix: +state.dayMix.toFixed(3), dpr: renderer.getPixelRatio(), quality: +qualityScale.toFixed(2), size: [renderer.domElement.width, renderer.domElement.height], calls: renderer.info.render.calls, tris: renderer.info.render.triangles, counts: world ? world.counts : null, fx: fx ? { add: fx.add.count, alpha: fx.alpha.count } : null }; },
   runExport, openExportDialog, async exportTest(opts = {}) { return await runExport({ width: opts.width || 640, height: opts.height || 360, fps: opts.fps || 24, frames: opts.frames || 24, bitrate: opts.bitrate || 2_500_000, autoDownload: false, noModal: true, preferredCodec: opts.preferredCodec, returnResult: true }); },
   pickCodec,
 };
