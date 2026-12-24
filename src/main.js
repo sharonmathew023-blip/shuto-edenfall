@@ -26,15 +26,17 @@ const TEST = params.has('test');
    RENDERER
    ============================================================ */
 const canvas = $('game');
+const IS_TOUCH = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || (navigator.maxTouchPoints || 0) > 0;
+if (IS_TOUCH) document.body.classList.add('touch');
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: !TEST, powerPreference: 'high-performance', stencil: false, alpha: false });
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !TEST && !IS_TOUCH, powerPreference: 'high-performance', stencil: false, alpha: false });
   if (!renderer.capabilities.isWebGL2) throw new Error('WebGL2 is required');
 } catch (err) {
-  const f = $('fatal'); f.classList.add('show'); f.textContent = 'EDENFALL could not start: ' + (err && err.message ? err.message : 'WebGL2 is not available') + '. Use a current desktop Chrome or Edge with hardware acceleration.';
+  const f = $('fatal'); f.classList.add('show'); f.textContent = 'EDENFALL could not start: ' + (err && err.message ? err.message : 'WebGL2 is not available') + '. Use a current browser with hardware acceleration.';
   throw err;
 }
-const MAX_DPR = params.has('hq') ? 2 : 1.35;
+const MAX_DPR = params.has('hq') ? 2 : (IS_TOUCH ? 1.0 : 1.35);
 let curDPR = Math.min(window.devicePixelRatio || 1, MAX_DPR);
 renderer.setPixelRatio(curDPR);
 renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -105,7 +107,11 @@ function syncPickStates() {
   document.querySelectorAll('[data-time]').forEach(b => b.classList.toggle('on', b.dataset.time === state.timeMode));
   document.querySelectorAll('#camRow [data-cam]').forEach(b => b.classList.toggle('on', parseInt(b.dataset.cam, 10) === state.camMode));
 }
+function releaseTouch() {
+  document.querySelectorAll('#touchCtrl .tc-btn.on').forEach(b => { b.classList.remove('on'); keys[b.dataset.key] = false; });
+}
 function refreshModeBody() {
+  if (state.screen !== 'drive') releaseTouch();
   document.body.classList.remove('mode-cover', 'mode-film', 'mode-drive');
   document.body.classList.add('mode-' + state.screen);
   $('cover').classList.toggle('hidden', state.screen !== 'cover');
@@ -825,8 +831,24 @@ function bindUI() {
     }
   });
   window.addEventListener('keyup', (e) => { keys[e.code] = false; });
-  window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { for (const k in keys) keys[k] = false; } });
+  window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; releaseTouch(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { for (const k in keys) keys[k] = false; releaseTouch(); } });
+  // touch controls: hold a button to press its key, release to let go
+  document.querySelectorAll('#touchCtrl [data-key]').forEach(b => {
+    const k = b.dataset.key;
+    const down = (e) => {
+      e.preventDefault();
+      keys[k] = true; b.classList.add('on');
+      if (k === 'Space' || k === 'KeyW') audio.init();
+      if (b.setPointerCapture && e.pointerId !== undefined) { try { b.setPointerCapture(e.pointerId); } catch (_) {} }
+    };
+    const up = (e) => { if (e) e.preventDefault(); keys[k] = false; b.classList.remove('on'); };
+    b.addEventListener('pointerdown', down);
+    b.addEventListener('pointerup', up);
+    b.addEventListener('pointercancel', up);
+    b.addEventListener('lostpointercapture', () => { keys[k] = false; b.classList.remove('on'); });
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+  });
 }
 function toggleMute() {
   if (!audio.ctx) audio.init();
@@ -851,6 +873,7 @@ function onResize() {
 }
 window.addEventListener('resize', onResize);
 window.addEventListener('orientationchange', () => setTimeout(onResize, 220));
+if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
 
 function frame(now) {
   requestAnimationFrame(frame);

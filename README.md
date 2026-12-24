@@ -1,7 +1,7 @@
 SHUTO EDENFALL — Cities in Motion
 =================================
 
-Open index.html (or dist/shuto-edenfall.html) in a current desktop Chrome or Edge.
+Open index.html (or dist/shuto-edenfall.html) in a current Chrome, Edge or mobile browser.
 No install, server, network connection, CDN or API key is needed. Everything
 (Three.js, addons, MP4 muxer, world, cars, audio and UI) is bundled in the file.
 
@@ -22,6 +22,9 @@ Cover:      Enter = play film, selectors for city / car / time.
 Film:       Space = play/pause, Left/Right = step, Home = start, M = sound, Esc = cover.
 Drive:      W/S or Up/Down = throttle/brake, A/D or Left/Right = steer,
             Space = handbrake, C = camera, T = time mode, R = restart, M = sound.
+Touch:      On phones and tablets, hold the on-screen arrows to steer, GAS for
+            throttle, BRAKE to slow down and HAND for the handbrake. Tap CAM to
+            change camera. Works in portrait and landscape.
 Export:     Export 4K60 button (film bar or cover) -> Start 4K60 Export.
 
 NOTES
