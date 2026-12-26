@@ -16,6 +16,7 @@ export const GRADE_SHADER = {
     uHighlightTint: { value: new THREE.Vector3(1, 1, 1) },
     uVignette: { value: 0.24 },
     uGrain: { value: 0.025 },
+    uPixel: {value: new THREE.Vector2()},
     uTime: { value: 0 },
   },
   vertexShader: /* glsl */`
@@ -28,11 +29,20 @@ export const GRADE_SHADER = {
     uniform sampler2D tDiffuse;
     uniform float uSaturation, uContrast, uVignette, uGrain, uTime;
     uniform vec3 uShadowTint, uHighlightTint;
+    uniform vec2 uPixel;
     varying vec2 vUv;
     float luma(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
     float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     void main(){
       vec3 c = texture2D(tDiffuse, vUv).rgb;
+      // Edge-aware smoothing across thin high-contrast geometry only.
+      vec3 n=texture2D(tDiffuse,vUv+vec2(0.,uPixel.y)).rgb;
+      vec3 s=texture2D(tDiffuse,vUv-vec2(0.,uPixel.y)).rgb;
+      vec3 e=texture2D(tDiffuse,vUv+vec2(uPixel.x,0.)).rgb;
+      vec3 w=texture2D(tDiffuse,vUv-vec2(uPixel.x,0.)).rgb;
+      vec2 edge=abs(vec2(luma(n-s),luma(e-w)));
+      float mixAA=smoothstep(.12,.56,max(edge.x,edge.y));
+      c=mix(c,(n+s+e+w)*.25,.285*mixAA);
       // split toning: cool shadows, warm highlights
       c *= mix(uShadowTint, uHighlightTint, smoothstep(0.08, 0.72, luma(c)));
       // small cool lift in the blacks

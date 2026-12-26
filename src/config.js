@@ -92,20 +92,34 @@ export const CITIES = {
 
 /* Road centreline: smooth S-bends, then the causeway swings out along the bay toward the tunnel. */
 const _roadX = makeEaseKeys([
-  [-400, 0], [0, 0], [255, 0], [400, 3.4], [520, 0], [660, 3.8], [790, 4.6],
-  [840, 2.2], [886, 0.8], [963.32, 0.8], [1080, 4.3], [1220, 12.0], [1360, 20.5], [1500, 25.4], [1600, 26.4], [1950, 28],
+  [-400, 0], [-220, -4.4], [-50, 0], [78, 2.6], [217, -3.1], [388, 5.8], [520, 0], [650, 5.6], [790, 4.6],
+  [840, 2.2], [886, 0.8], [963.32, 0.8], [1080, 4.3], [1220, 18.0], [1360, 20.5], [1500, 25.4], [1600, 26.4], [1950, 28],
 ]);
 export const roadX = (s) => _roadX(s);
 export const roadDX = (s) => (_roadX(s + 0.5) - _roadX(s - 0.5));
 export const roadYaw = (s) => Math.atan2(-roadDX(s), 1);
 
-const _baseY = makeEaseKeys([[-400, 0], [980, 0], [1180, 1.4], [1400, 6.0], [1950, 6.0]]);
+const _baseY = makeEaseKeys([[-400, 0],[-165,1.55],[-25,0],[105,1.18],[240,.02],[370,.92],[505,0],[730,0],[980,0],[1100,1.8],[1170,1.4],[1400,6.0],[1950,6.0]]);
 export const roadBaseY = (s) => _baseY(s);
 export const rampLift = (s) => (s <= RAMP_START ? 0 : s >= GAP_START ? LIP_HEIGHT : LIP_HEIGHT * smooth(RAMP_START, GAP_START, s));
 /** Surface height for normal road. Does not include the launch lip. */
 export const roadSurfaceY = (s) => roadBaseY(s);
 /** Height of the film deck, including the ramp, ignoring the gap. */
 export const deckY = (s) => roadBaseY(s) + rampLift(s);
+
+// Crossfall from signed curvature, softened over a 36 m chord so the
+// outside shoulder climbs progressively and the two jump lips stay level.
+export function gradeBank(s) {
+  const k=(roadX(s+18)+roadX(s-18)-2*roadX(s))/324;
+  return -.052*Math.tanh(530*k)*(1-smooth(770,820,s)+smooth(975,1030,s))*(1-smooth(1400,1460,s));
+}
+export function trackY(s,lateral=0) {
+  const centre=s<=GAP_START?deckY(s):roadBaseY(s);
+  const open=1-smooth(808,841,s)+smooth(979,1010,s);
+  const belt=Math.sin(.65*s+.12*lateral)*.006+Math.sin(s*.288-.3*lateral)*.011;
+  const joint=Math.exp(-Math.pow(((s+1014)%52-26)*1.04,2))*.029;
+  return centre+.016+gradeBank(s)*lateral+open*(belt+joint-.00018*lateral*lateral);
+}
 
 const _filmLane = makeEaseKeys([
   [-400, 2.2], [250, 2.2], [330, 3.4], [420, -1.5], [520, 0.5], [600, 1.8], [700, 2.0],
@@ -131,8 +145,8 @@ export function filmAir(t) { return t >= TAKEOFF_T && t < LANDING_T; }
 export function filmAirU(t) { return clamp((filmStation(t) - GAP_START) / (GAP_END - GAP_START), 0, 1); }
 export function filmCarY(t) {
   const s = filmStation(t);
-  if (t < TAKEOFF_T) return deckY(s);
-  if (t >= LANDING_T) return roadBaseY(s);
+  if (t < TAKEOFF_T) return trackY(s,filmLane(s))-.016;
+  if (t >= LANDING_T) return trackY(s,filmLane(s))-.016;
   const u = filmAirU(t);
   const y0 = deckY(GAP_START), y1 = roadBaseY(GAP_END);
   return lerp(y0, y1, u) + 4 * JUMP_APEX * u * (1 - u);

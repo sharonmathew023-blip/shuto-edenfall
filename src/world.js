@@ -1,5 +1,9 @@
+import {packCity} from './sceneBatches.js';
 import * as THREE from 'three';
-import { Reflector } from 'three/addons/objects/Reflector.js';
+import { installTrackside } from './trackside.js';
+import { makeSkids } from './skids.js';
+import { buildTrack } from './track.js';
+import { trackY, gradeBank } from './config.js';
 import {
   CITIES, ROAD_HALF, RAMP_START, GAP_START, GAP_END, TUNNEL_S, WORLD_START, WORLD_END, SKYWALK_S,
   HERO_LEFT, HERO_RIGHT, roadX, roadYaw, roadBaseY, deckY, rampLift, LIP_HEIGHT, EVENTS,
@@ -14,105 +18,6 @@ import { facadeAssets, FACADE_SPECS, storefrontTexture } from './facades.js';
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const _dummy = new THREE.Object3D();
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
-
-/* ============================================================
-   WET ROAD REFLECTION (planar reflector with a real hole at the breach)
-   ============================================================ */
-const ROAD_SHADER = {
-  name: 'WetRoadShader',
-  uniforms: {
-    color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null },
-    uTime: { value: 0 }, uNight: { value: 0.4 }, uWet: { value: 1.0 },
-    uFogColor: { value: new THREE.Color(0x0a1020) }, uFogDensity: { value: 0.0004 },
-    uAsphalt: { value: new THREE.Color(0x11141b) },
-  },
-  vertexShader: /* glsl */`
-    uniform mat4 textureMatrix;
-    varying vec4 vUv; varying vec3 vWorldPos;
-    void main(){
-      vUv = textureMatrix * vec4(position, 1.0);
-      vec4 wp = modelMatrix * vec4(position, 1.0);
-      vWorldPos = wp.xyz;
-      gl_Position = projectionMatrix * viewMatrix * wp;
-    }`,
-  fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse; uniform vec3 color; uniform float uTime, uNight, uWet, uFogDensity;
-    uniform vec3 uFogColor, uAsphalt;
-    varying vec4 vUv; varying vec3 vWorldPos;
-    float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-    float vnoise(vec2 p){
-      vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-      return mix(mix(hash21(i), hash21(i + vec2(1,0)), f.x), mix(hash21(i + vec2(0,1)), hash21(i + vec2(1,0) + vec2(0,1)), f.x), f.y);
-    }
-    float fbm(vec2 p){ float a = 0.5, s = 0.0; for(int i=0;i<4;i++){ s += a * vnoise(p); p = p * 2.03 + vec2(11.3, 7.1); a *= 0.5; } return s; }
-    void main(){
-      vec2 p = vWorldPos.xz;
-      float n1 = fbm(p * 0.05 + vec2(3.1, 7.7));
-      float n2 = vnoise(p * 0.19 + vec2(11.2, 4.4));
-      float streak = vnoise(vec2(p.x * 0.32, p.y * 0.015) + vec2(0.0, uTime * 0.02));
-      float puddle = smoothstep(0.3, 0.66, n1 * 0.55 + n2 * 0.25 + streak * 0.2);
-      float grain = hash21(floor(p * 3.0)) * 0.6 + hash21(floor(p * 11.0)) * 0.4;
-      vec2 uvp = vUv.xy / vUv.w;
-      vec2 rip = vec2(
-        sin(p.x * 2.3 + p.y * 1.1 + uTime * 3.1) + sin(p.y * 5.1 - uTime * 2.2) * 0.5,
-        sin(p.y * 2.8 - uTime * 2.4) + sin(p.x * 4.7 + uTime * 1.7) * 0.5
-      ) * 0.0022 * (0.3 + puddle);
-      vec3 c0 = texture2D(tDiffuse, uvp).rgb;
-      vec3 c1 = texture2D(tDiffuse, uvp + vec2(0.0, 0.012) + rip).rgb;
-      vec3 c2 = texture2D(tDiffuse, uvp + vec2(-0.007, 0.006) + rip).rgb;
-      vec3 c3 = texture2D(tDiffuse, uvp + vec2(0.007, 0.006) + rip).rgb;
-      vec3 c4 = texture2D(tDiffuse, uvp + vec2(0.0, 0.026) + rip * 0.5).rgb;
-      vec3 refl = c0 * 0.5 + c1 * 0.2 + c2 * 0.1 + c3 * 0.1 + c4 * 0.1;
-      float wet = mix(0.17, 0.68, puddle) * uWet * mix(0.14, 1.0, smoothstep(0.05, 0.85, uNight));
-      // compress very bright reflected emitters so wet-road bloom never becomes a white wall
-      refl = refl / (1.0 + 2.4 * refl);
-      vec3 asphalt = uAsphalt * (0.62 + grain * 0.85) + vec3(0.012, 0.014, 0.02) * (1.0 - uWet);
-      // dry-ish islands between wheel tracks keep texture contrast
-      float dry = smoothstep(0.62, 0.8, vnoise(p * 0.12 + 4.0)) * (1.0 - uWet * 0.6);
-      wet *= 1.0 - dry * 0.55;
-      vec3 col = asphalt + refl * wet * (0.72 + 0.22 * uNight);
-      // thin standing water darkens and adds a cold sheen
-      col = mix(col, col * vec3(0.72, 0.82, 0.92) + refl * 0.28 * puddle, puddle * 0.38 * uWet);
-      float fogF = 1.0 - exp(-uFogDensity * uFogDensity * dot(vWorldPos, vWorldPos));
-      col = mix(col, uFogColor, clamp(fogF, 0.0, 0.92));
-      gl_FragColor = vec4(col, 1.0);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-    }`,
-};
-
-function reflectorQuad(x0, x1, y0, y1) {
-  // local XY quad; mesh is rotated -90deg about X, so local +Y maps to world -Z (station +s)
-  const g = new THREE.BufferGeometry();
-  const p = [x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y1, 0];
-  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
-  g.setIndex([0, 1, 2, 0, 2, 3]);
-  return g;
-}
-
-function makeReflectorGeometry() {
-  const X0 = -72, X1 = 96, Y0 = -520, Y1 = 1520;       // local y = station (since world z = -s)
-  const holeX0 = roadX(GAP_START) - 10.15, holeX1 = roadX(GAP_START) + 10.15;
-  const parts = [
-    reflectorQuad(X0, X1, Y0, GAP_START), reflectorQuad(X0, X1, GAP_END, Y1),
-    reflectorQuad(X0, holeX0, GAP_START, GAP_END), reflectorQuad(holeX1, X1, GAP_START, GAP_END),
-  ];
-  // manual merge (position, normal, uv, index)
-  let vc = 0, ic = 0; for (const g of parts) { vc += g.attributes.position.count; ic += g.index.count; }
-  const pos = new Float32Array(vc * 3), nor = new Float32Array(vc * 3), uv = new Float32Array(vc * 2), idx = new Uint32Array(ic);
-  let vo = 0, io = 0;
-  for (const g of parts) {
-    pos.set(g.attributes.position.array, vo * 3); nor.set(g.attributes.normal.array, vo * 3); uv.set(g.attributes.uv.array, vo * 2);
-    for (let i = 0; i < g.index.count; i++) idx[io + i] = g.index.array[i] + vo;
-    vo += g.attributes.position.count; io += g.index.count; g.dispose();
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); out.setIndex(new THREE.BufferAttribute(idx, 1));
-  return out;
-}
 
 /* ============================================================
    SKY SHADER
@@ -149,7 +54,8 @@ const SKY_FRAG = /* glsl */`
       vec2 sp = d.xz / (d.y + 0.25) * 70.0;
       float st = hash21(floor(sp));
       float tw = 0.65 + 0.35 * sin(uTime * 2.0 + st * 80.0);
-      float star = step(0.986, st) * smoothstep(0.35, 0.65, hash21(floor(sp) + 3.0)) * tw;
+      float point=1.-smoothstep(.025,.285,length(fract(sp)-.5));
+      float star = point*step(0.986, st) * smoothstep(0.35, 0.65, hash21(floor(sp) + 3.0)) * tw;
       col += vec3(0.8, 0.88, 1.0) * star * uNight * (1.0 - cov) * 1.1;
     }
     // below-horizon haze
@@ -166,7 +72,7 @@ function ribbonGeometry(s0, s1, lat0, lat1, step, yOff, yFn = roadBaseY, uScale 
   const segs = Math.max(1, Math.ceil((s1 - s0) / step));
   const pos = [], uv = [], idx = [];
   for (let i = 0; i <= segs; i++) {
-    const s = lerp(s0, s1, i / segs), cx = roadX(s), y = yFn(s) + yOff;
+    const s = lerp(s0, s1, i / segs), cx = roadX(s), y = yOff<.2 ? trackY(s,(lat0+lat1)/2)+.012 : yFn(s) + yOff;
     pos.push(cx + lat0, y, -s, cx + lat1, y, -s);
     uv.push(lat0 / uScale, s / uScale, lat1 / uScale, s / uScale);
   }
@@ -205,7 +111,7 @@ function put(parent, mesh, x, y, z, rx = 0, ry = 0, rz = 0) { mesh.position.set(
 /* ============================================================
    WORLD
    ============================================================ */
-export function createWorld(scene, cityId) {
+export function createWorld(scene, cityId, small=false) {
   const city = CITIES[cityId] || CITIES.sf;
   const rng = mulberry32(city.seed);
   const rr = (a, b) => a + (b - a) * rng();
@@ -225,7 +131,6 @@ export function createWorld(scene, cityId) {
     return new THREE.MeshStandardMaterial({ map, color, roughness: 0.25, metalness: 0.22, envMapIntensity: 1.15, ...extra });
   };
   const roadMeshMat = makeAsphaltMat(2, 10, 0x363a43);
-  const riseRoadMat = makeAsphaltMat(4, 10, 0x363a43, { roughness: 0.8, metalness: 0.03, envMapIntensity: 0.35 });
   const concreteMat = new THREE.MeshStandardMaterial({ color: 0x9a968c, roughness: 0.86, metalness: 0.04, envMapIntensity: 0.6 });
   const darkConcrete = new THREE.MeshStandardMaterial({ color: 0x30343b, roughness: 0.88, metalness: 0.05, envMapIntensity: 0.55 });
   const curbMat = new THREE.MeshStandardMaterial({ color: 0x8d8a83, roughness: 0.8, metalness: 0.05 });
@@ -233,8 +138,6 @@ export function createWorld(scene, cityId) {
   const metalMat = new THREE.MeshStandardMaterial({ color: 0x343a43, roughness: 0.32, metalness: 0.86, envMapIntensity: 1.2 });
   const champagneMat = new THREE.MeshStandardMaterial({ color: 0xcbb58a, roughness: 0.26, metalness: 0.85, envMapIntensity: 1.3 });
   const paleStoneMat = new THREE.MeshStandardMaterial({ color: 0xd8cfbf, roughness: 0.72, metalness: 0.06, envMapIntensity: 0.8 });
-  const yellowPaint = new THREE.MeshStandardMaterial({ color: 0xe0ad2a, roughness: 0.5, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: -2 });
-  const whitePaint = new THREE.MeshStandardMaterial({ color: 0xcfd3d3, roughness: 0.55, metalness: 0.06, polygonOffset: true, polygonOffsetFactor: -2 });
   const rustMat = new THREE.MeshStandardMaterial({ color: 0x6a3c25, roughness: 0.9, metalness: 0.3 });
   const storefrontMats = [0, 1, 2, 3].map(i => {
     const tex = storefrontTexture(i + 11 + (city.id === 'tokyo' ? 20 : 0), city.signColors[i % city.signColors.length]);
@@ -242,38 +145,21 @@ export function createWorld(scene, cityId) {
     refs.buildingMats.push({ mat, base: 0.85, store: true }); return mat;
   });
 
-  /* ---------- reflector road ---------- */
-  const reflW = 1024, reflH = 1024;
-  const reflector = new Reflector(makeReflectorGeometry(), {
-    clipBias: 0.003, textureWidth: reflW, textureHeight: reflH, multisample: 0, shader: ROAD_SHADER,
-  });
-  reflector.rotation.x = -Math.PI / 2; reflector.position.y = 0.02; group.add(reflector);
-  const reflMat = reflector.material;
+  const track = buildTrack(group,city,small,curbMat);
+  track.props=installTrackside(group,city,small);
+  track.skids=makeSkids(group,track,small);
+  const reflector=track.probe,reflMat=reflector.material;
 
   /* ---------- ground, sidewalks, kerbs ---------- */
   const landMat = new THREE.MeshStandardMaterial({ color: 0x2c2e34, roughness: 0.82, metalness: 0.05 });
   const landPlus = new THREE.Mesh(new THREE.PlaneGeometry(1200, 4200), landMat);
   landPlus.rotation.x = -Math.PI / 2; landPlus.position.set(60 + 600, 0.06, -900); group.add(landPlus);
-  const sidewalkGeo = new THREE.BoxGeometry(4.4, 0.22, 10.3);
-  const swPositions = [];
-  for (let s = WORLD_START; s < WORLD_END; s += 10) {
-    for (const side of [-1, 1]) {
-      if (s + 5 > GAP_START - 12 && s + 5 < GAP_END + 8) continue;
-      swPositions.push({ s: s + 5, side });
-    }
-  }
-  const sidewalks = new THREE.InstancedMesh(sidewalkGeo, curbMat, swPositions.length);
-  swPositions.forEach((o, i) => {
-    _dummy.position.set(roadX(o.s) + o.side * (ROAD_HALF + 2.2), roadBaseY(o.s) + 0.11, -o.s);
-    _dummy.rotation.set(0, roadYaw(o.s), 0); _dummy.scale.set(1, 1, 1); _dummy.updateMatrix(); sidewalks.setMatrixAt(i, _dummy.matrix);
-  });
-  sidewalks.receiveShadow = true; sidewalks.castShadow = false; group.add(sidewalks);
   // bay-side promenade & land strip (covers the bay plane before the waterfront opens)
   const promenadeMat = new THREE.MeshStandardMaterial({ color: 0x8f8b83, roughness: 0.8, metalness: 0.04 });
   for (let s = 1040; s < WORLD_END; s += 24) {
     const cx = roadX(s);
     const strip = box(8.2, 0.2, 24.2, promenadeMat);
-    put(group, strip, cx - ROAD_HALF - 2.0, roadBaseY(s) + 0.1, -s);
+    put(group, strip, cx - ROAD_HALF - 7.95, roadBaseY(s) + 0.05, -s);
     strip.rotation.y = roadYaw(s); strip.receiveShadow = true;
   }
   for (let s = -80; s < 1040; s += 48) {
@@ -286,35 +172,7 @@ export function createWorld(scene, cityId) {
   const addRibbon = (mat, s0, s1, lat0, lat1, yOff, step = 4, yFn = roadBaseY) => {
     const m = new THREE.Mesh(ribbonGeometry(s0, s1, lat0, lat1, step, yOff, yFn), mat); m.receiveShadow = true; group.add(m); return m;
   };
-  // yellow double centre line
-  for (const lat of [-0.15, 0.15]) {
-    addRibbon(yellowPaint, WORLD_START, RAMP_START - 0.5, lat - 0.055, lat + 0.055, 0.036);
-    addRibbon(yellowPaint, RAMP_START - 0.35, GAP_START - 0.25, lat - 0.055, lat + 0.055, 0.046, 2, deckY);
-    addRibbon(yellowPaint, GAP_END + 0.2, WORLD_END, lat - 0.055, lat + 0.055, 0.036, 4, roadBaseY);
-  }
-  // edge lines and dashed lane dividers
-  for (const lat of [-ROAD_HALF + 0.55, ROAD_HALF - 0.55]) {
-    addRibbon(whitePaint, WORLD_START, RAMP_START - 0.5, lat - 0.065, lat + 0.065, 0.035);
-    addRibbon(whitePaint, GAP_END + 0.3, WORLD_END, lat - 0.065, lat + 0.065, 0.035, 4, roadBaseY);
-  }
-  for (const lat of [-3.25, 3.25]) {
-    for (let s = WORLD_START + 4; s < WORLD_END; s += 12) {
-      if (s + 5 > RAMP_START - 12 || (s + 5 > GAP_START - 20 && s + 5 < GAP_END + 12)) continue;
-      addRibbon(whitePaint, s, s + 4.4, lat - 0.06, lat + 0.06, 0.034, 4, roadBaseY);
-    }
-  }
-
-  /* ---------- raised road: launch ramp, far rise into tunnel, gap lips ---------- */
-  const ramp = new THREE.Mesh(ribbonGeometry(RAMP_START, GAP_START, -ROAD_HALF, ROAD_HALF, 2, 0.016, deckY, 7), roadMeshMat);
-  ramp.receiveShadow = true; group.add(ramp);
-  addRibbon(whitePaint, RAMP_START, GAP_START - 0.3, -ROAD_HALF + 0.55, -ROAD_HALF + 0.68, 0.05, 2, deckY);
-  addRibbon(whitePaint, RAMP_START, GAP_START - 0.3, ROAD_HALF - 0.68, ROAD_HALF - 0.55, 0.05, 2, deckY);
-  for (const lat of [-3.25, 3.25]) addRibbon(whitePaint, RAMP_START, GAP_START - 0.4, lat - 0.06, lat + 0.06, 0.05, 2, deckY);
-  const riseRoad = new THREE.Mesh(ribbonGeometry(1326, WORLD_END + 60, -ROAD_HALF, ROAD_HALF, 4, 0.016, roadBaseY, 7), riseRoadMat);
-  riseRoad.receiveShadow = true; group.add(riseRoad);
-  for (const lat of [-3.25, 3.25]) {
-    for (let s = 1330; s < WORLD_END; s += 12) addRibbon(whitePaint, s, s + 4.4, lat - 0.06, lat + 0.06, 0.04, 4, roadBaseY);
-  }
+  // Paint is now evaluated in continuous road coordinates inside the asphalt material.
   // ramp edge fascia (concrete thickness) and the broken lip
   for (const side of [-1, 1]) {
     const lat = side * ROAD_HALF;
@@ -345,14 +203,14 @@ export function createWorld(scene, cityId) {
   }
 
   /* ---------- facade / building generation ---------- */
-  const nearRoofMat = roofMat;
+  const nearRoofMat = roofMat, facades=new Map();
   function newFacadeMat(style, cols, rows) {
     const asset = facadeAssets(style), sp = asset.spec;
     const map = asset.map.clone(); map.repeat.set(Math.max(0.25, cols / 4), Math.max(0.25, rows / 4)); map.needsUpdate = true;
     const emi = asset.emissive.clone(); emi.repeat.copy(map.repeat); emi.needsUpdate = true;
     const mat = new THREE.MeshStandardMaterial({
       map, emissiveMap: emi, emissive: new THREE.Color(0xffe8cf), emissiveIntensity: 0.7,
-      roughness: sp.rough, metalness: sp.metalness, envMapIntensity: sp.glass ? 1.25 : 0.8, color: 0xffffff,
+      roughness: sp.rough, metalness: sp.metalness ?? 0, envMapIntensity: sp.glass ? 1.25 : 0.8, color: 0xffffff,
     });
     refs.buildingMats.push({ mat, base: sp.glass ? 0.95 : 0.72, glass: sp.glass });
     return mat;
@@ -361,10 +219,16 @@ export function createWorld(scene, cityId) {
   function makeBuilding(side, s, front, w, d, h, style, near, opts = {}) {
     const baseY = roadBaseY(s), cx = roadX(s) + side * (front + d / 2), yaw = roadYaw(s) + (rng() - 0.5) * 0.035;
     const rows = Math.max(1, Math.round(h / 3.3));
-    const matA = newFacadeMat(style, Math.max(1, Math.round(w / 3.4)), rows);
-    const matB = newFacadeMat(style, Math.max(1, Math.round(d / 3.4)), rows);
+    if(!facades.has(style))facades.set(style,newFacadeMat(style,4,4));
+    const matA=facades.get(style);
     const geo = new THREE.BoxGeometry(d, h, w);
-    const mesh = new THREE.Mesh(geo, [matA, matA, nearRoofMat, nearRoofMat, matB, matB]);
+    // Bake each building's pane count into its own UVs for a shared material.
+    const uv=geo.attributes.uv;
+    for(let j=0;j<uv.count;j++){
+      const cols=Math.max(1,Math.round((j<8?w:d)/3.4));
+      uv.setXY(j,uv.getX(j)*cols/4,uv.getY(j)*rows/4);
+    }
+    const mesh = new THREE.Mesh(geo, [matA, matA, nearRoofMat, nearRoofMat, matA, matA]);
     mesh.position.set(cx, baseY + h / 2, -s); mesh.rotation.y = yaw; mesh.castShadow = near; mesh.receiveShadow = true; group.add(mesh);
     const sp = FACADE_SPECS[style] || FACADE_SPECS.sfGlass;
     const roadXLocal = -side * (d / 2);
@@ -374,9 +238,11 @@ export function createWorld(scene, cityId) {
       const sf = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.95, 4.5), storefrontMats[Math.abs(Math.floor(s * 0.37) + (side > 0 ? 1 : 3)) % storefrontMats.length]);
       sf.position.set(roadXLocal - side * 0.06, 2.6 - h / 2, 0); sf.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2; mesh.add(sf);
       const awn = box(0.95, 0.13, w * 0.92, new THREE.MeshStandardMaterial({ color: style.startsWith('tyo') ? 0x1c2030 : 0x2d2520, roughness: 0.6, metalness: 0.25 }));
+      awn.material.userData.batch='awning'+awn.material.color.getHexString();
       awn.position.set(roadXLocal - side * 0.46, 4.86 - h / 2, 0); mesh.add(awn);
       const stripMat = refs.signMats.length % 2 ? new THREE.MeshBasicMaterial({ color: new THREE.Color(city.signColors[2]) }) : new THREE.MeshBasicMaterial({ color: new THREE.Color(city.signColors[0]) });
       stripMat.color.multiplyScalar(1.3); refs.signMats.push({ mat: stripMat, base: stripMat.color.clone() });
+      stripMat.userData.batch='strip'+stripMat.color.r+'-'+stripMat.color.g+'-'+stripMat.color.b;
       const strip = box(0.05, 0.07, w * 0.86, stripMat); strip.position.set(roadXLocal - side * 0.94, 4.8 - h / 2, 0); mesh.add(strip);
     }
 
@@ -402,6 +268,7 @@ export function createWorld(scene, cityId) {
       if (style === 'sfBrick' || style === 'sfCream' || style === 'sfVictorian') {
         // iron fire escape: platforms + ladders + rails
         const iron = new THREE.MeshStandardMaterial({ color: 0x1d2024, roughness: 0.6, metalness: 0.55 });
+        iron.userData.batch='iron';
         const lv = Math.min(4, Math.max(2, Math.floor(h / 14)));
         for (let k = 0; k < lv; k++) {
           const py = -h / 2 + 8.2 + k * 6.4, pz = w * 0.16 * (k % 2 ? -1 : 1);
@@ -728,9 +595,9 @@ export function createWorld(scene, cityId) {
     [21.55, 1244, 18, 0.25], [22.5, 1304, 19, 0.0], [23.5, 1362, 18, -0.3], [24.3, 1410, 16, 0.1],
   ];
   crackDefs.forEach(([t0, s, len, lateral], i) => {
-    const y = (s < GAP_START ? roadBaseY(s) : roadBaseY(s)) + 0.043;
+    const y = trackY(s,lateral)+.024;
     const mesh = new THREE.Mesh(crackGeometry(city.seed + i * 71, len, len * 0.34, 3 + (i % 3)), crackMat.clone());
-    mesh.position.set(roadX(s) + lateral, y, -s); mesh.rotation.y = roadYaw(s) + (i % 2 ? 0.25 : -0.2) + lateral * 0.2; mesh.visible = false; group.add(mesh);
+    mesh.position.set(roadX(s) + lateral, y, -s); mesh.rotation.set((trackY(s+1,lateral)-trackY(s-1,lateral))*.5,roadYaw(s) + (i % 2 ? 0.25 : -0.2) + lateral * 0.2,gradeBank(s),"XZY"); mesh.visible = false; group.add(mesh);
     cityState.cracks.push({ mesh, t0, s, len, dur: 0.62, visible: true });
   });
 
@@ -802,6 +669,9 @@ export function createWorld(scene, cityId) {
   }
   function addTraffic(kind, color, dir, lane, speed, baseS, taxi = false) {
     const g = makeTrafficCar(color, kind, taxi); group.add(g);
+    const shadow=new THREE.Mesh(new THREE.PlaneGeometry(kind==='car'?2.65:3.4,kind==='car'?5.5:10),
+      new THREE.MeshBasicMaterial({map:glowTexture(),color:0x000000,depthWrite:false,transparent:true,opacity:.9}));
+    shadow.rotation.x=-Math.PI/2;shadow.position.y=.048;shadow.layers.set(1);g.add(shadow);
     g.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } });
     cityState.traffic.push({ group: g, kind, dir, lane, speed, baseS });
   }
@@ -919,6 +789,18 @@ export function createWorld(scene, cityId) {
       col = mix(col, foamCol, foam * mix(0.8, 0.36, dayK));
       float fogF = 1.0 - exp(-0.00000035 * dot(vWorld.xz, vWorld.xz));
       col = mix(col, mix(uHorizon, uShallow * 1.8 + vec3(0.01, 0.02, 0.03), 0.65 * dayK), clamp(fogF, 0.0, 0.7));
+      // Shadowed water beneath the torn deck, with turbulent white streaks
+      // concentrated along the two exposed edges and narrowing into the bay.
+      float shore=min(abs(p.y+897.),abs(p.y+963.32));
+      float cut=(1.-smoothstep(9.,48.,abs(p.x-1.)))*(1.-smoothstep(32.,48.,abs(p.y+930.)));
+      if(cut>.001){
+        float tide=vnoise(p*vec2(.51,.83)+vec2(.27*t,t*-.54));
+        float ripple=vnoise(p*vec2(2.46,5.18)+vec2(tide*3.,.78*t));
+        float froth=smoothstep(.69,.91,.37*tide+.63*ripple+.12*h+.34*exp(-.138*shore));
+        vec3 surf=mix(vec3(.004,.035,.061),vec3(.012,.188,.201),tide*(.65+.35*ripple));
+        surf+=vec3(.32,.5,.52)*froth;
+        col=mix(col,col*.18+surf*(.42+.58*dayK),cut*.92);
+      }
       gl_FragColor = vec4(col, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -1056,7 +938,7 @@ export function createWorld(scene, cityId) {
   lampPositions.forEach((o, i) => {
     const x = roadX(o.s) + o.side * (ROAD_HALF + 3.1), y = roadBaseY(o.s) + 0.16, yaw = roadYaw(o.s) + (o.side > 0 ? 0 : Math.PI);
     _dummy.position.set(x, y, -o.s); _dummy.rotation.set(0, yaw, 0); _dummy.scale.set(1, 1, 1); _dummy.updateMatrix(); poles.setMatrixAt(i, _dummy.matrix); arms.setMatrixAt(i, _dummy.matrix);
-    _dummy.position.set(x + Math.cos(yaw) * 2.52, y + 8.05, -o.s - Math.sin(yaw) * 2.52); _dummy.rotation.set(0, yaw, 0); _dummy.updateMatrix(); heads.setMatrixAt(i, _dummy.matrix);
+    _dummy.position.set(x - Math.cos(yaw) * 2.52, y + 8.05, -o.s + Math.sin(yaw) * 2.52); _dummy.rotation.set(0, yaw, 0); _dummy.updateMatrix(); heads.setMatrixAt(i, _dummy.matrix);
   });
   group.add(poles, arms, heads);
   // light pools on the road
@@ -1066,7 +948,7 @@ export function createWorld(scene, cityId) {
   const poolDefs2 = lampPositions.filter(o => o.s < 1310);
   const pools = new THREE.InstancedMesh(poolGeo, poolMat, poolDefs2.length);
   poolDefs2.forEach((o, i) => {
-    _dummy.position.set(roadX(o.s) + o.side * 5.8, roadBaseY(o.s) + 0.065, -o.s); _dummy.rotation.set(0, roadYaw(o.s), 0); _dummy.scale.set(1, 1, 1); _dummy.updateMatrix(); pools.setMatrixAt(i, _dummy.matrix);
+    _dummy.position.set(roadX(o.s) + o.side * 5.8, trackY(o.s,o.side*5.8)+.043, -o.s); _dummy.rotation.set((trackY(o.s+1)-trackY(o.s-1))*.5,roadYaw(o.s),gradeBank(o.s),"YXZ"); _dummy.scale.set(1, 1, 1); _dummy.updateMatrix(); pools.setMatrixAt(i, _dummy.matrix);
   });
   group.add(pools);
 
@@ -1089,10 +971,10 @@ export function createWorld(scene, cityId) {
       float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y); }
       void main(){
         vec3 V = normalize(cameraPosition - vWorldPos);
-        // soft cone silhouette: bright where the cone shell turns away from the eye
-        float core = pow(1.0 - abs(dot(normalize(vNormal), V)), 1.35);
+        // Approximate illuminated path length rather than drawing a hard rim.
+        float core = smoothstep(.06,.83,abs(dot(normalize(vNormal),V)));
         // fade at the ground and just below the lamp head so no hard cap shows
-        float fall = smoothstep(0.0, 0.72, vUv.y) * smoothstep(1.0, 0.9, vUv.y);
+        float fall = smoothstep(0.0, 0.72, vUv.y) * (1.-smoothstep(.9, 1., vUv.y));
         // drifting rain mist streaks inside the beam
         float mist = 0.62 + 0.62 * vnoise(vec2(vWorldPos.x * 0.06 + vWorldPos.z * 0.045, vWorldPos.y * 0.16 - uTime * 0.42));
         gl_FragColor = vec4(uColor, core * fall * mist * uOpacity);
@@ -1104,9 +986,10 @@ export function createWorld(scene, cityId) {
   lampPositions.forEach((o, i) => {
     const x = roadX(o.s) + o.side * (ROAD_HALF + 3.1), y = roadBaseY(o.s) + 0.16, yaw = roadYaw(o.s) + (o.side > 0 ? 0 : Math.PI);
     // cone apex sits at the lamp head, mouth reaches the road
-    _dummy.position.set(x + Math.cos(yaw) * 2.52, y + 3.8, -o.s - Math.sin(yaw) * 2.52);
+    _dummy.position.set(x - Math.cos(yaw) * 2.52, y + 3.85, -o.s + Math.sin(yaw) * 2.52);
     _dummy.rotation.set(0, yaw, 0); _dummy.updateMatrix(); shafts.setMatrixAt(i, _dummy.matrix);
   });
+  shaftMat.forceSinglePass=true;
   shafts.frustumCulled = false; shafts.renderOrder = 5; group.add(shafts);
 
   // low mist banks drifting across the bay (kept to the water side so the road stays clear)
@@ -1148,7 +1031,7 @@ export function createWorld(scene, cityId) {
   if (city.rail) {
     const railMat = new THREE.MeshStandardMaterial({ color: 0xb8bcc2, roughness: 0.24, metalness: 0.95, envMapIntensity: 1.5 });
     for (const off of [-0.72, 0.72]) {
-      addRibbon(railMat, WORLD_START, RAMP_START - 2, -4.85 + off - 0.045, -4.85 + off + 0.045, 0.042, 6);
+      addRibbon(railMat, WORLD_START, RAMP_START - 2, -4.85 + off - 0.045, -4.85 + off + 0.045, 0.042, .52);
     }
     // overhead span wire + hangers along the cable car lane
     const pts = []; for (let s = WORLD_START; s < RAMP_START - 20; s += 12) pts.push(new THREE.Vector3(roadX(s) - 4.85, roadBaseY(s) + 7.0, -s));
@@ -1208,17 +1091,38 @@ export function createWorld(scene, cityId) {
     const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x5b4636, roughness: 0.9 }), treeS.length);
     const palmCrownGeo = new THREE.SphereGeometry(1, 7, 5); palmCrownGeo.scale(3.3, 0.75, 3.3);
     const leafMat = new THREE.MeshStandardMaterial({ color: city.id === 'tokyo' ? 0x2f7a55 : 0x3e7340, roughness: 0.85, flatShading: true });
-    const sakuraMat = new THREE.MeshStandardMaterial({ color: 0xff79b4, roughness: 0.85, flatShading: true, emissive: 0x5c1838, emissiveIntensity: 0.7 });
-    const crowns = new THREE.InstancedMesh(palmCrownGeo, leafMat, treeS.length);
-    const crowns2 = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.3, 1), city.id === 'tokyo' ? sakuraMat : leafMat, treeS.length);
-    let c2 = 0;
-    treeS.forEach((o, i) => {
-      const x = roadX(o.s) + o.lat, y = roadBaseY(o.s) + 0.16, z = -o.s;
-      _dummy.position.set(x, y, z); _dummy.rotation.set(0, (i * 1.7) % TAU, 0); _dummy.scale.set(1, 1, 1); _dummy.updateMatrix(); trunks.setMatrixAt(i, _dummy.matrix);
-      if (o.palm) { _dummy.position.set(x, y + 7.2, z); _dummy.rotation.set(0.08 * Math.sin(i), i * 0.7, 0.08 * Math.cos(i)); _dummy.scale.set(1, 1, 1); _dummy.updateMatrix(); crowns.setMatrixAt(i, _dummy.matrix); crowns2.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); }
-      else { _dummy.position.set(x, y + 7.0, z); _dummy.rotation.set(0, i, 0); _dummy.scale.set(1, 1, 1); _dummy.updateMatrix(); crowns2.setMatrixAt(c2++, _dummy.matrix); crowns.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); }
+    const blooms=new THREE.MeshStandardMaterial({color:0xffc0df,roughness:.84,flatShading:true,emissive:0x380e20,emissiveIntensity:.52});
+    const crowns = new THREE.InstancedMesh(palmCrownGeo,leafMat,treeS.length);
+    const clusters=small?9:15, seed=mulberry32(city.seed+772);
+    const blossom=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,0),blooms,treeS.length*clusters);
+    const wood=new THREE.CylinderGeometry(.04,.13,1.95,5);
+    const branches=new THREE.InstancedMesh(wood,trunks.material,treeS.length*5);
+    let count=0,palms=0,limbs=0;
+    treeS.forEach((o,i)=>{
+      const x=roadX(o.s)+o.lat,y=roadBaseY(o.s)+.13,z=-o.s;
+      const h=o.palm?7.:4.5+seed()*1.95;
+      _dummy.position.set(x,y,z);_dummy.rotation.set(0,i,0);
+      _dummy.scale.set(.81,h/7,.81);_dummy.updateMatrix();trunks.setMatrixAt(i,_dummy.matrix);
+      if(o.palm){
+        _dummy.position.set(x,y+h,z);_dummy.rotation.set(.08*Math.sin(i),i*.7,.08*Math.cos(i));
+        _dummy.scale.set(1,1,1);_dummy.updateMatrix();crowns.setMatrixAt(palms++,_dummy.matrix);return;
+      }
+      for(let n=0;n<5;n++){
+        const angle=n*TAU/5+i;
+        _dummy.position.set(x+.74*Math.cos(angle),y+h-.28,z+.74*Math.sin(angle));
+        _dummy.rotation.set(0,-angle,-.89,'YXZ');_dummy.scale.setScalar(1);
+        _dummy.updateMatrix();branches.setMatrixAt(limbs++,_dummy.matrix);
+      }
+      for(let n=0;n<clusters;n++){
+        const a=n*2.4+i,d=Math.sqrt(n/clusters),r=1.2+seed()*.56;
+        _dummy.position.set(x+Math.cos(a)*d*1.94,y+h+1.75-d*1.5+seed()*.7,z+Math.sin(a)*d*2.33);
+        _dummy.rotation.set(seed()*.6,a,seed()*.43);
+        _dummy.scale.set(r,.72*r,r*1.08);_dummy.updateMatrix();blossom.setMatrixAt(count,_dummy.matrix);
+        blossom.setColorAt(count++,new THREE.Color().setHSL(.939+seed()*.057,.55,.58+(1.-d)*.33+seed()*.08));
+      }
     });
-    trunks.count = treeS.length; crowns.count = treeS.length; crowns2.count = c2; group.add(trunks, crowns, crowns2);
+    crowns.count=palms;blossom.count=count;branches.count=limbs;
+    group.add(trunks,crowns,blossom,branches);
   }
 
   /* ---------- waterfront buildings: pier arches + ferry clock tower (SF) / neon pier (Tokyo) ---------- */
@@ -1310,7 +1214,7 @@ export function createWorld(scene, cityId) {
     exposure = lerp(pal.exposureNight, pal.exposureDay, smooth(0.08, 0.85, mix));
     // road reflection uniforms
     reflMat.uniforms.uNight.value = night; reflMat.uniforms.uFogColor.value.copy(scene.fog.color); reflMat.uniforms.uFogDensity.value = scene.fog.density;
-    reflMat.uniforms.uAsphalt.value.set(city.id === 'tokyo' ? 0x0d111c : 0x13161d).multiplyScalar(lerp(0.78, 1.0, dm));
+    reflMat.uniforms.uAsphalt.value.set(city.id === 'tokyo' ? 0x3b414d : 0x41454e).multiplyScalar(lerp(.72, .88, dm));
     // water
     const wu = waterMat.uniforms; wu.uNight.value = night; wu.uSunDir.value.copy(sunDir);
     wu.uDeep.value.copy(nightCols.waterDeep).lerp(dayCols.waterDeep, dm); wu.uShallow.value.copy(nightCols.waterShallow).lerp(dayCols.waterShallow, dm);
@@ -1374,15 +1278,20 @@ export function createWorld(scene, cityId) {
       const sRaw = t.baseS + t.dir * t.speed * simTime;
       const s = ((sRaw - MIN_S) % SPAN_S + SPAN_S) % SPAN_S + MIN_S;
       const yaw = roadYaw(s) + (t.dir > 0 ? 0 : Math.PI);
-      const y = roadBaseY(s);
+      const y = trackY(s,t.lane);
       const hidden = (s > GAP_START - 26 && s < GAP_END + 24) || s > TUNNEL_S - 22;
       t.group.visible = !hidden;
       t.group.position.set(roadX(s) + t.lane, y + (t.kind === 'cable' ? 0 : 0.0), -s);
-      t.group.rotation.order = 'YXZ'; t.group.rotation.set(0, yaw, 0);
+      t.group.rotation.order = 'YXZ'; t.group.rotation.set((trackY(s+1,t.lane)-trackY(s-1,t.lane))*.5*t.dir, yaw, gradeBank(s)*t.dir);
     }
   }
 
+  packCity(group,cityState,anchors);
   function applyCollapse(t, driveMode = false) {
+    for(const [part,start] of [[towerL,EVENTS.leftTower],[towerR,EVENTS.rightTower],[skywalk,EVENTS.skywalk-1]]){
+      part.compact.visible=driveMode||t<start;
+      part.root.visible=!part.compact.visible;
+    }
     // cracks
     for (const c of cityState.cracks) {
       if (driveMode || t < c.t0) { c.mesh.visible = false; continue; }
@@ -1477,8 +1386,10 @@ export function createWorld(scene, cityId) {
   /* ---------- dispose ---------- */
   function dispose() {
     scene.remove(group); scene.remove(sky); scene.remove(hemi); scene.remove(sunLight); scene.remove(sunLight.target);
+    track.dispose();
     if (reflector.getRenderTarget) reflector.getRenderTarget().dispose();
     group.traverse(o => {
+      if(o.isInstancedMesh)o.dispose();
       if (o.geometry) o.geometry.dispose();
       if (o.material) { const mats = Array.isArray(o.material) ? o.material : [o.material]; for (const m of mats) { for (const k of ['map', 'emissiveMap']) if (m[k] && m[k].isTexture) m[k].dispose(); m.dispose(); } }
     });
@@ -1486,9 +1397,9 @@ export function createWorld(scene, cityId) {
   }
 
   return {
-    city, group, sky, skyMat, sunLight, hemi, reflector, reflMat, waterMat, anchors, cityState, refs,
+    city, group, sky, skyMat, sunLight, hemi, track, reflector, reflMat, waterMat, anchors, cityState, refs,
     get exposure() { return exposure; }, get sunDir() { return sunDir; },
     updateTOD, updateEnvironment, updateTraffic, applyCollapse, dispose,
-    get counts() { return { firstRow, secondRow, traffic: cityState.traffic.length }; },
+    get counts() { return { firstRow, secondRow, traffic: cityState.traffic.length, ...track.props.counts }; },
   };
 }

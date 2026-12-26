@@ -80,7 +80,7 @@ export function buildFilmData(city, laneFn) {
         // carry forward angular momentum with slight drag; blend back gradually after touchdown
         dL = dR = speed * (1 / FPS) * (0.985 - 0.015 * clamp(t - TAKEOFF_T, 0, 4) / 4);
       } else {
-        const k = Math.abs(kappa), dsAbs = Math.abs(ds), sign = ds >= 0 ? 1 : -1;
+        const k = kappa, dsAbs = Math.abs(ds), sign = ds >= 0 ? 1 : -1;
         dL = dsAbs * (1 - HALF_T * k) * sign; dR = dsAbs * (1 + HALF_T * k) * sign;
         if (t < LANDING_T + 0.25 && t > LANDING_T) {
           const bl = smooth(0, 0.22, t - LANDING_T); spinScale = lerp(0.9, 1.0, bl);

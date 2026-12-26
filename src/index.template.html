@@ -250,6 +250,113 @@
     .drive-top{left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top))}
     .film-bottom{padding-bottom:max(14px,env(safe-area-inset-bottom))}
   }
+  /* Drive HUD. Size controls against the usable screen, including browser bars. */
+  body.touch #driveUI{
+    --edge-l:max(12px,env(safe-area-inset-left));--edge-r:max(12px,env(safe-area-inset-right));
+    --foot:max(14px,env(safe-area-inset-bottom));--steer:clamp(58px,18vmin,82px);
+    --dial:clamp(94px,28vmin,140px)
+  }
+  body.touch .drive-top{align-items:center;flex-wrap:nowrap;gap:6px}
+  body.touch .drive-top .brand{gap:8px;white-space:nowrap}
+  body.touch .drive-top .brand .word{font-size:clamp(15px,2.15vw,21px)}
+  body.touch .drive-clock{top:50%;transform:translateY(-50%)}
+  body.touch .drive-right{width:auto;margin:0 92px 0 0;flex-wrap:nowrap;gap:clamp(4px,.7vw,9px)}
+  body.touch .drive-right .btn.small{white-space:nowrap;justify-content:center;letter-spacing:.07em;padding:5px clamp(6px,1.35vw,16px);min-height:clamp(34px,10vh,44px);font-size:clamp(9px,1.16vw,12px)}
+  body.touch .tc-btn.steer{width:var(--steer);height:var(--steer)}
+  body.touch .speedo-wrap{left:calc(var(--edge-l) + 2 * var(--steer) + 24px);bottom:var(--foot);transform:none;width:var(--dial);height:var(--dial)}
+  body.touch.mode-drive #toast{top:calc(max(10px,env(safe-area-inset-top)) + 50px);white-space:normal;width:max-content;max-width:85vw;padding:6px 12px;letter-spacing:.08em}
+  body.touch #garage{z-index:21;top:max(8px,env(safe-area-inset-top));right:var(--edge-r);max-height:calc(100% - max(8px,env(safe-area-inset-top)) - var(--foot));overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding-top:0}
+  body.touch #garage .g-title{position:sticky;top:0;z-index:1;background:#0b0f16}
+  body.touch #garage .g-close{width:44px;height:44px;font-size:22px}
+  body.touch #driveUI:has(#garage:not(.hidden)) :is(#touchCtrl,.speedo-wrap,.drive-top){display:none}
+  @media (orientation:landscape) and (max-width:720px){
+    body.touch .drive-top .brand{display:none}
+    body.touch .drive-right{flex:1;max-width:500px}
+    body.touch .drive-right .btn.small{flex:1 0 auto;padding:4px;font-size:clamp(8px,1.6vw,10px)}
+  }
+  @media (orientation:landscape) and (max-width:760px), (max-aspect-ratio:5/4){
+    body.touch .speedo-wrap{left:calc(var(--edge-l) + var(--steer) + 5px);bottom:calc(var(--foot) + var(--steer) + 9px);transform:translateX(-50%)}
+  }
+  @media (orientation:portrait){
+    body.touch #driveUI{--u:clamp(.8px,.25vw,2.15px);--steer:calc(70 * var(--u));--dial:calc(109 * var(--u));--foot:max(4vw,env(safe-area-inset-bottom))}
+    body.touch .drive-top{flex-wrap:wrap;gap:calc(9 * var(--u));top:max(3vw,env(safe-area-inset-top));left:max(3vw,var(--edge-l));right:max(3vw,var(--edge-r))}
+    body.touch .drive-top .brand{height:calc(34 * var(--u));gap:calc(9 * var(--u))}
+    body.touch .drive-top .brand .word,body.touch .drive-clock .clk{font-size:calc(20 * var(--u))}
+    body.touch .drive-top .brand .mark{height:calc(26 * var(--u));width:calc(5 * var(--u))}
+    body.touch .drive-clock{top:0;transform:none}
+    body.touch .drive-clock .ph{font-size:calc(8 * var(--u))}
+    body.touch .drive-right{width:100%;margin:0;gap:calc(5 * var(--u))}
+    body.touch .drive-right .btn.small{flex:1 1 auto;min-height:max(38px,calc(40 * var(--u)));font-size:max(8px,calc(10 * var(--u)));padding:4px;letter-spacing:.05em}
+    body.touch .tc-pad{bottom:var(--foot);gap:calc(9 * var(--u))}
+    body.touch .tc-steer{left:max(3vw,var(--edge-l))}
+    body.touch .tc-btn.steer{border-radius:calc(18 * var(--u))}
+    body.touch .tc-btn.steer svg{width:42%;height:42%}
+    body.touch .tc-pedals{right:max(3vw,var(--edge-r));grid-template-columns:calc(62 * var(--u)) calc(82 * var(--u))}
+    body.touch .tc-btn.gas{width:calc(82 * var(--u));height:calc(82 * var(--u));font-size:calc(14 * var(--u));grid-row:2}
+    body.touch .tc-btn.brake{width:calc(62 * var(--u));height:calc(62 * var(--u));font-size:calc(11 * var(--u))}
+    body.touch .tc-btn.hand{width:calc(54 * var(--u));height:calc(54 * var(--u));font-size:calc(9 * var(--u));grid-column:2}
+    body.touch .speedo-wrap{left:50%;bottom:calc(var(--foot) + 85 * var(--u))}
+    body.touch.mode-drive #toast{top:max(96px,calc(25vw + env(safe-area-inset-top)))}
+  }
+  /* Leave space under the car on shorter portrait and nearly square displays. */
+  @media (orientation:portrait) and (min-aspect-ratio:3/5){
+    body.touch #driveUI{--dial:min(calc(104 * var(--u)),15vh)}
+    body.touch .speedo-wrap{bottom:calc(var(--foot) + 74 * var(--u))}
+  }
+  @media (orientation:portrait) and (min-aspect-ratio:2/3){
+    body.touch #driveUI{--u:clamp(.76px,.2vw,1.4px);--dial:min(25vw,16vh)}
+    body.touch .speedo-wrap{bottom:var(--foot)}
+    body.touch .tc-btn.steer{width:min(14vw,98px);height:min(14vw,98px)}
+    body.touch .tc-pedals{grid-template-columns:min(12vw,85px) min(16vw,115px)}
+    body.touch .tc-btn.brake{width:min(12vw,85px);height:min(12vw,85px);font-size:min(2.2vw,13px)}
+    body.touch .tc-btn.gas{width:min(16vw,115px);height:min(16vw,115px)}
+  }
+  /* Keep Drive reachable even with the browser's address and navigation bars open. */
+  body.touch .cover-panel{max-height:100%;overflow-y:auto;justify-content:safe center;overscroll-behavior:contain}
+  @media (max-height:540px) and (orientation:landscape){
+    body.touch .cover-panel{width:min(495px,75vw);padding:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
+    body.touch .cover-panel>*{flex-shrink:0}
+    body.touch .cover-title{font-size:clamp(26px,10vh,46px);line-height:1}
+    body.touch .cover-title span{display:inline}
+    body.touch .cover-title .l2{margin-left:.22em}
+    body.touch .cover-rule,body.touch .corner,body.touch .cover-tagline,body.touch .eyebrow{display:none}
+    body.touch .cover-panel .pick-label{margin:clamp(5px,2.5vh,12px) 0 4px;letter-spacing:.14em;color:#acabb2}
+    body.touch .cover-panel .pick-label b{color:#eee}
+    body.touch .cover-panel .pick{padding:5px 8px;font-size:clamp(8px,1.1vw,10px);min-height:clamp(34px,11vh,44px);letter-spacing:.04em;gap:4px}
+    body.touch .cover-actions{margin-top:clamp(8px,3vh,15px);gap:6px}
+    body.touch .cover-actions .btn{min-height:40px;padding:6px 12px;letter-spacing:.09em}
+  }
+  @media(max-width:490px){.time-pills .pick{padding:8px 9px;font-size:10px}}
+  @media(max-height:480px) and (orientation:landscape){
+    body.touch .film-bottom{padding-bottom:max(6px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#070810a1 70%)}
+    body.touch .film-bottom .shot-now,body.touch .shot-name,body.touch .shot-num,body.touch .shot-sub{display:none}
+    body.touch .film-bottom .scrub-wrap{height:25px;margin-bottom:1px}
+    body.touch .film-bottom .film-time{font-size:12px}
+    body.touch .film-bottom .btn{min-height:35px;padding:5px 9px;font-size:10px}
+  }
+  @media(max-height:480px) and (orientation:landscape){
+    body.touch .shot-row{justify-content:flex-end;margin-bottom:1px}
+    body.touch .cover-panel .pick-label span{display:none}
+    body.touch .film-bottom .film-controls{gap:5px}
+    body.touch #filmShotMeta{display:none}
+  }
+  @media(min-width:761px) and (max-width:980px){
+    body:not(.touch) .drive-top .brand .word{font-size:20px}
+    body:not(.touch) .drive-right .btn.small{padding:7px;font-size:9px;letter-spacing:.08em}
+  }
+  @media(max-height:810px){.cover-foot{display:none}}
+  @media(max-height:690px){.cover-bottom{display:none}}
+  @media(max-height:540px) and (orientation:landscape){
+    body.touch #cover{background:linear-gradient(90deg,rgba(4,6,11,.94),rgba(4,6,11,.75) 32%,rgba(4,6,11,.04) 63%),linear-gradient(0deg,rgba(4,6,11,.45),transparent 23%)}
+    body.touch .cover-panel .pick-label span{display:none}
+  }
+  @media(orientation:portrait){
+    body.touch #cover{background:linear-gradient(180deg,rgba(4,6,11,.7),rgba(4,6,11,.04) 28%,rgba(4,6,11,.84) 63%,#04060b 100%)}
+    body.touch .cover-panel{justify-content:safe flex-end}
+    body.touch .cover-panel>*{flex-shrink:0}
+    body.touch .cover-actions{flex-wrap:nowrap;gap:7px}
+    body.touch .cover-actions .btn{padding:12px 10px;letter-spacing:.08em;white-space:nowrap;font-size:clamp(9px,2.4vw,12px)}
+  }
 </style>
 </head>
 <body class="mode-loading">
@@ -280,11 +387,12 @@
     <div class="pick-label"><b>CHOOSE CAR</b><span id="carPickLabel">AURELIA GT</span></div>
     <div class="picks" id="carPicks"></div>
 
-    <div class="pick-label"><b>TIME OF DAY</b><span>CHANGES AS YOU DRIVE</span></div>
+    <div class="pick-label"><b>TIME OF DAY</b><span>AUTO · 25 MINUTES</span></div>
     <div class="picks time-pills" id="timePicksCover">
-      <button class="pick on" type="button" data-time="auto">AUTO CYCLE</button>
+      <button class="pick on" type="button" data-time="auto">AUTO</button>
       <button class="pick" type="button" data-time="day">DAY</button>
       <button class="pick" type="button" data-time="night">NIGHT</button>
+      <button class="pick" type="button" data-time="route" title="Light changes with distance">ROUTE</button>
     </div>
 
     <div class="cover-actions">
@@ -389,11 +497,12 @@
     </div>
     <div class="pick-label"><b>CAR</b><span>PAINT + HANDLING</span></div>
     <div class="picks" id="carPicksDrive"></div>
-    <div class="pick-label"><b>TIME OF DAY</b><span>AUTO CHANGES WITH DISTANCE</span></div>
+    <div class="pick-label"><b>TIME OF DAY</b><span>AUTO · 25 MINUTES</span></div>
     <div class="picks time-pills" id="timePicksDrive">
-      <button class="pick on" type="button" data-time="auto">AUTO CYCLE</button>
+      <button class="pick on" type="button" data-time="auto">AUTO</button>
       <button class="pick" type="button" data-time="day">DAY</button>
       <button class="pick" type="button" data-time="night">NIGHT</button>
+      <button class="pick" type="button" data-time="route" title="Light changes with distance">ROUTE</button>
     </div>
     <div class="g-actions">
       <button class="btn small" id="driveRestart" type="button">RESTART RUN</button>

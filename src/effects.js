@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {wheelWake} from './tyres.js';
 import { flameTexture, glowTexture, clamp, lerp, smooth, TAU, mulberry32, mod, canvasTexture } from './util.js';
 import {
   filmStation, filmCarX, filmCarY, filmAir, roadX, roadBaseY, deckY, GAP_START, GAP_END, SKYWALK_S,
@@ -126,7 +127,7 @@ export class Rain {
     this.geo = g; this.rng = mulberry32(9191); this.reset(0, 0);
   }
   reset(cx, cz) {
-    const r = this.rng;
+    const r = this.rng=mulberry32(9191);
     for (let i = 0; i < this.count; i++) {
       this.x[i] = cx + (r() - 0.5) * 95; this.z[i] = cz + (r() - 0.5) * 95; this.y[i] = r() * 38;
       this.spd[i] = 34 + r() * 24; this.len[i] = 1.3 + r() * 1.6;
@@ -135,17 +136,17 @@ export class Rain {
   update(dt, time, camera, rainAmt) {
     const r = this.rng, cx = camera.position.x, cz = camera.position.z;
     const windX = -2.4 + Math.sin(time * 0.23) * 1.3, windZ = 1.1 + Math.cos(time * 0.19) * 0.8;
-    const n = Math.floor(this.count * clamp(rainAmt, 0.1, 1)); this.geo.setDrawRange(0, n * 2);
+    const n = Math.floor(this.count * clamp(rainAmt, 0, 1)); this.geo.setDrawRange(0, n * 2);
     for (let i = 0; i < n; i++) {
       let x = this.x[i] + windX * dt, y = this.y[i] - this.spd[i] * dt, z = this.z[i] + windZ * dt;
       if (y < 0.1 || Math.abs(x - cx) > 52 || Math.abs(z - cz) > 52) { x = cx + (r() - 0.5) * 92; z = cz + (r() - 0.5) * 92; y = 18 + r() * 26; }
       this.x[i] = x; this.y[i] = y; this.z[i] = z;
       const k = i * 6;
       this.pos[k] = x; this.pos[k + 1] = y; this.pos[k + 2] = z;
-      this.pos[k + 3] = x - windX * 0.045; this.pos[k + 4] = y - this.len[i] * 2.3; this.pos[k + 5] = z - windZ * 0.045;
+      this.pos[k + 3] = x - windX * 0.045; this.pos[k + 4] = y - this.len[i] * .74; this.pos[k + 5] = z - windZ * 0.045;
     }
     this.attr.needsUpdate = true;
-    this.material.opacity = 0.11 + rainAmt * 0.24;
+    this.material.opacity = 0.09 + rainAmt * 0.16;
   }
 }
 
@@ -376,7 +377,7 @@ export class FilmFX {
         life: 0.7 + rng() * 0.7, size0: 0.18 + rng() * 0.4, size1: 0.5 + rng() * 0.6, alpha0: 0.5, alpha1: 0, gravity: 9.8, drag: 0.5, col0: [0.8, 0.88, 0.95], col1: [0.6, 0.7, 0.8], rot: rng() * 6, spin: 0,
       });
     }
-    if (camera) this.rain.update(dt, t, camera, w && w.city ? w.city.rain : 0.55);
+    if (camera) this.rain.update(dt, t, camera, filmStation(t)>TUNNEL_S?0:w.city.rain);
     this.add.update(dt, this.wind, null);
     this.alpha.update(dt, this.wind, 0.015);
     this.lastT = t;
@@ -384,13 +385,9 @@ export class FilmFX {
   xGapLocal() { return roadX(930); }
 
   /** Live drive spray, smoke and rain. */
-  stepDrive(dt, t, { carX, carY, carZ, fx, fz, rx, rz, speed, grounded, handbrake, camera, rainAmt, inTunnel }) {
-    const rng = this.fxRng;
-    if (grounded && speed > 2.5) this._spawnWheelSpray(carX, carY, carZ, fx, fz, rx, rz, speed, dt, rng, handbrake ? 1.5 : 1.0);
-    if (handbrake && speed > 8 && grounded && Math.random() < dt * 30) {
-      this.alpha.spawn({ x: carX - fx * 1.6 + rx * (rng() - 0.5) * 1.8, y: carY + 0.12, z: carZ - fz * 1.6 + rz * (rng() - 0.5) * 1.8, vx: (rng() - 0.5) * 2, vy: 0.4 + rng(), vz: (rng() - 0.5) * 2, life: 1.0 + rng(), size0: 0.6, size1: 2.8, alpha0: 0.2, alpha1: 0, gravity: -0.2, drag: 1.2, col0: [0.35, 0.34, 0.34], col1: [0.25, 0.25, 0.26], rot: rng() * 6, spin: 0.3 });
-    }
-    this.rain.update(dt, t, camera, inTunnel ? rainAmt * 0.12 : rainAmt);
+  stepDrive(dt,t,{drive,small,camera,rainAmt,inTunnel}) {
+    wheelWake(this,drive,dt,rainAmt,small);
+    this.rain.update(dt,t,camera,inTunnel?0:rainAmt);
     this.add.update(dt, this.wind, null);
     this.alpha.update(dt, this.wind, null);
   }

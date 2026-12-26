@@ -1,4 +1,7 @@
+import {addOptics,reducedMotion} from './optics.js';
 import * as THREE from 'three';
+import { makeSuspension, fitCar } from './suspension.js';
+import {trackY} from './config.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -59,13 +62,14 @@ heroFill.layers.set(2); // lights the hero car only, never the street or facades
 scene.add(heroFill);
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
+const updateOptics=addOptics(composer,camera,IS_TOUCH&&!HQ);
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.42, 0.55, 0.94);
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 const gradePass = new ShaderPass(GRADE_SHADER);
 composer.addPass(gradePass);
-/* Adaptive resolution for touch devices: start lower in landscape, then step down while FPS is low. */
-let qualityScale = IS_TOUCH && !HQ && window.innerWidth > window.innerHeight ? 0.8 : 1;
+/* Start equally sharp in both orientations. Scale down only on measured load. */
+let qualityScale = 1;
 function targetDPR() { return Math.min(window.devicePixelRatio || 1, MAX_DPR) * qualityScale; }
 function applyPixelRatio() {
   curDPR = targetDPR();
@@ -74,7 +78,7 @@ function applyPixelRatio() {
 }
 let perfAcc = 0, perfN = 0;
 function adaptQuality(dt) {
-  if (!IS_TOUCH || HQ || state.screen === 'cover' || state.exporting) return;
+  if(!IS_TOUCH||HQ||state.screen==='cover'||state.exporting||state.garageOpen)return;
   perfAcc += dt; perfN++;
   if (perfAcc < 1.2) return;
   const avg = perfAcc / perfN; perfAcc = 0; perfN = 0;
@@ -84,8 +88,14 @@ function adaptQuality(dt) {
   if (Math.abs(next - qualityScale) > 1e-3) { qualityScale = next; applyPixelRatio(); }
 }
 function updateGrade() {
+  const root=car.root,frame=state.screen==="drive"?state.drive:sampleFilm(filmData,state.filmT).frame;
+  world.track.props.focus(-root.position.z,qualityScale);
+  world.track.focus(root.position.x,root.position.z,root.rotation.y,
+    !!frame.air,
+    state.exporting||state.screen==='cover'?1:qualityScale);
   applyGrade(gradePass, { cityId: state.cityId, dayMix: state.dayMix, screen: state.screen, time: state.screen === 'film' ? state.filmT : state.worldTime });
-  car.lights.beamMat.uniforms.uOpacity.value = lerp(0.02, 0.09, 1 - clamp(state.dayMix, 0, 1));
+  gradePass.uniforms.uPixel.value.set(1/canvas.width,1/canvas.height);
+  updateOptics(car,world.track,state,frame,qualityScale,bloomPass);
 }
 
 /* ============================================================
@@ -93,11 +103,11 @@ function updateGrade() {
    ============================================================ */
 const state = {
   screen: 'loading', cover: true, filmT: COVER_T, playing: false, filmDirty: true,
-  cityId: params.get('city') === 'tokyo' ? 'tokyo' : 'sf',
+  cityId: params.get('city') === 'sf' ? 'sf' : 'tokyo',
   carIdx: clamp((parseInt(params.get('car'), 10) || 0) | 0, 0, CARS.length - 1),
-  timeMode: ['auto', 'day', 'night'].includes(params.get('time')) ? params.get('time') : 'auto',
+  timeMode: ['auto', 'day', 'night','route'].includes(params.get('time')) ? params.get('time') : 'auto',
   camMode: 0, garageOpen: false, muted: false, exporting: false,
-  dayMix: 0.2, worldTime: 0, driveTime: 0, lastExport: null, filmStartHint: true,
+  dayMix: 0.2, playSeconds:0, worldTime: 0, driveTime: 0, lastExport: null, filmStartHint: true,
   drive: null, speedoDrawn: { kmh: -1, gear: -1, rpm: -1 },
 };
 const keys = Object.create(null);
@@ -194,7 +204,7 @@ function selectCar(idx) {
    ============================================================ */
 function rebuildWorld() {
   if (world) { try { world.dispose(); } catch (e) { console.warn(e); } }
-  world = createWorld(scene, state.cityId);
+  world = createWorld(scene, state.cityId, IS_TOUCH&&!HQ);
   world.cityId = state.cityId;
   filmData = buildFilmData(world.city, filmLane);
   if (fx) { fx.world = world; fx.car = car; } else { fx = new FilmFX(scene, world, car); }
@@ -215,13 +225,13 @@ function selectCity(id) {
   showToast(`CITY · ${CITIES[id].name}`, 1800);
 }
 function selectTimeMode(mode) {
-  if (!['auto', 'day', 'night'].includes(mode)) return;
+  if (!['auto', 'day', 'night','route'].includes(mode)) return;
   state.timeMode = mode; syncPickStates();
-  const label = mode === 'auto' ? 'AUTO CYCLE' : mode === 'day' ? 'DAY' : 'NIGHT';
+  const label = mode === 'route' ? 'ROUTE' : mode === 'day' ? 'DAY' : 'NIGHT';
   $('timeCycleBtn').textContent = timeBtnLabel();
   if (state.screen === 'drive') { initDriveDay(); }
   else { setFilmTime(state.screen === 'cover' ? COVER_T : state.filmT, { seek: true }); }
-  showToast(mode === 'auto' ? 'TIME · AUTO CYCLE (DAY → NIGHT WITH DISTANCE)' : `TIME · ${label}`);
+  showToast(mode === 'auto' ? 'TIME · 25 MINUTE CYCLE' : `TIME · ${label}`);
 }
 
 /* ============================================================
@@ -253,19 +263,22 @@ function resimulateFX(t) {
   }
 }
 function poseCarFilm(t, f, phases) {
+  car.root.visible=car.body.visible=true;
+  car.hubs.forEach(h=>h.pivot.visible=true);
   const bounce = f.air ? 0 : Math.exp(-Math.max(0, t - LANDING_T) * 7) * Math.sin(Math.max(0, t - LANDING_T) * 24) * 0.018 + Math.sin(t * 13.1) * 0.0035 * clamp(f.kmh / 220, 0, 1);
   car.root.position.set(f.x, f.y + 0.015 + bounce * 0.18, f.z);
   car.root.rotation.order = 'YXZ'; car.root.rotation.set(f.pitch, f.yaw, 0);
   const roll = clamp(-f.steer * clamp(f.kmh / 170, 0, 1) * 0.42, -0.055, 0.055) + Math.sin(t * 7.3) * 0.004 * clamp(f.kmh / 150, 0, 1);
   const dive = t > LANDING_T ? Math.exp(-(t - LANDING_T) * 7) * Math.sin((t - LANDING_T) * 20) * 0.034 : 0;
   car.body.rotation.z = roll; car.body.rotation.x = dive + (f.air ? Math.sin(t * 3.1) * 0.005 : 0);
+  fitCar(car,world.track,null,0,f.air);
+  car.body.position.y=.02+bounce*.65;
   applySteer(car, f.steer);
   applyWheelSpin(car, phases);
   const braking = (t > LANDING_T && t < LANDING_T + 0.36) || (t > 20.95 && t < 21.28);
-  car.mats.tailMat.color.setRGB(braking ? 3.2 : 1.85, braking ? 0.2 : 0.045, braking ? 0.14 : 0.035);
+  car.mats.tailMat.color.setRGB(braking ? 6.5 : 3.28, braking ? 0.19 : 0.045, braking ? 0.14 : 0.035);
   car.lights.brakeLight.intensity = braking ? 24 : 0;
   car.lights.tailLight.intensity = braking ? 8 : 5;
-  car.lights.headlights.forEach(l => { l.intensity = 820 * (0.2 + 0.8 * (1 - state.dayMix)); });
 }
 function applyFilmCamera(t, f) {
   const cp = cameraForShot(t, f);
@@ -307,6 +320,7 @@ function setFilmTime(t, { seek = false, dt = 0 } = {}) {
   state.dayMix = f.dayMix;
   world.updateTOD(state.dayMix);
   poseCarFilm(t, f, sm.phases);
+  world.track.skids.film(t,filmData);
   const cp = applyFilmCamera(t, f);
   world.applyCollapse(t, false);
   world.updateTraffic(t);
@@ -318,7 +332,6 @@ function setFilmTime(t, { seek = false, dt = 0 } = {}) {
   if (!state.exporting) render();
 }
 function render() {
-  bloomPass.strength = state.screen === 'film' || state.screen === 'cover' ? 0.38 : 0.34;
   updateGrade();
   composer.render();
 }
@@ -388,40 +401,57 @@ function filmAudioState(f) {
 const CAM_NAMES = ['CHASE', 'COCKPIT', 'HOOD', 'TOP'];
 function camBtnLabel() { return IS_TOUCH ? CAM_NAMES[state.camMode] : 'CAM · ' + CAM_NAMES[state.camMode]; }
 function timeBtnLabel() {
-  const l = state.timeMode === 'auto' ? 'AUTO' : state.timeMode === 'day' ? 'DAY' : 'NIGHT';
+  const l=state.timeMode.toUpperCase();
   return IS_TOUCH ? l : 'TIME · ' + l;
 }
+// Only time spent in free drive advances the clock. Garage, film and export
+// leave it untouched, including on car changes and course restarts.
+const cycle=[
+  [0,360,.50,'MORNING'],[300,720,1,'AFTERNOON'],[600,1020,.78,'SUNSET'],
+  [780,1200,.045,'NIGHT'],[1200,1680,.045,'SUNRISE'],[1500,1800,.50,'MORNING']
+];
+function driveClock(){
+  if(state.timeMode!=='auto')return timeOfDayInfo(world.city,state.dayMix);
+  const t=state.playSeconds%1500;
+  let i=0;while(i<4&&t>=cycle[i+1][0])i++;
+  const a=cycle[i],b=cycle[i+1],k=(t-a[0])/(b[0]-a[0]),m=Math.floor(lerp(a[1],b[1],k));
+  const clock=String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+  return {clock,name:a[3],sun:lerp(a[2],b[2],smooth(0,1,k))};
+}
 function driveAutoDay(s) {
+  if(state.timeMode==='auto')return driveClock().sun;
   const c = world.city;
   return lerp(c.driveDay[0], c.driveDay[1], clamp((s - WORLD_START) / (WORLD_END - WORLD_START), 0, 1));
 }
 function initDriveDay() {
   const d = state.drive; if (!d) return;
-  if (state.timeMode === 'auto') state.dayMix = driveAutoDay(-d.z);
+  if (state.timeMode==='auto'||state.timeMode==='route') state.dayMix = driveAutoDay(-d.z);
   else state.dayMix = state.timeMode === 'day' ? 1.0 : 0.08;
   world.updateTOD(state.dayMix);
 }
 function initDrive() {
+  world.updateTraffic(4);
   world.applyCollapse(-1, true);
   const s0 = -46, x0 = roadX(s0) + 2.3, z0 = -s0;
   state.drive = {
     s: s0, x: x0, z: z0, y: roadBaseY(s0) + 0.015, yaw: roadYaw(s0), speed: 0, steer: 0, throttle: 0, brake: 0,
     spins: [0, 0, 0, 0], air: null, airPitch: 0, roll: 0, bodyPitch: 0, bounce: 0, bounceVel: 0, landT: -9,
+    suspension: makeSuspension(), impact:0, slip:0, hand:false,
     camPos: new THREE.Vector3(), camLook: new THREE.Vector3(), camSnap: true, dayMix: 0, time: 0, wrapped: false,
   };
   state.camMode = 0; syncPickStates();
   initDriveDay();
   fx.resetDrive(x0, z0);
+  world.track.skids.reset();
   $('camBtn').textContent = camBtnLabel();
-  $('driveClock').textContent = timeOfDayInfo(world.city, state.dayMix).clock;
-  $('drivePhase').textContent = timeOfDayInfo(world.city, state.dayMix).name;
+  const clock=driveClock();
+  $('driveClock').textContent=clock.clock;
+  $('drivePhase').textContent=clock.name;
   state.speedoDrawn.kmh = -1;
   drawSpeedo(0, 1, 1200);
   poseCarDrive(0.016);
   updateDriveCamera(0.016, true);
   world.updateEnvironment(0.016, state.worldTime, camera);
-  // give the car a clean starting frame
-  car.root.position.set(state.drive.x, state.drive.y, state.drive.z); car.root.rotation.set(0, state.drive.yaw, 0);
   if (state.screen === 'drive' && !state.exporting) render();
 }
 function startDrive() {
@@ -429,35 +459,33 @@ function startDrive() {
   state.screen = 'drive'; state.cover = false; state.playing = false; state.garageOpen = false;
   audio.init(); audio.setMuted(state.muted);
   refreshModeBody(); $('garage').classList.add('hidden');
-  initDrive(); syncPickStates();
+  initDrive(); syncPickStates(); updateGarageCopy();
   showToast(`FREE DRIVE · ${world.city.name} · ${CARS[state.carIdx].name}`, 2200);
 }
 function poseCarDrive(dt) {
   const d = state.drive, kmh = Math.abs(d.speed) * 3.6;
-  let pitch;
-  if (d.air) pitch = clamp(Math.atan2(d.air.vy - 9.8 * d.air.t, Math.max(8, Math.abs(d.speed))), -0.22, 0.2);
-  else {
-    const s = -d.z, yA = s > GAP_START ? roadBaseY(s + 0.6) : deckY(s + 0.6), yB = s > GAP_START ? roadBaseY(s - 0.6) : deckY(s - 0.6);
-    pitch = Math.atan2(yA - yB, 1.2);
-  }
-  d.bounceVel += (-d.bounce * 120 - d.bounceVel * 12) * dt; d.bounce += d.bounceVel * dt;
-  car.root.position.set(d.x, d.y + 0.015 + d.bounce * 0.35, d.z);
-  car.root.rotation.order = 'YXZ'; car.root.rotation.set(pitch, d.yaw, 0);
+  const pitch=d.air ? clamp(Math.atan2(d.air.vy-9.8*d.air.t,Math.max(8,Math.abs(d.speed))),-.22,.2):0;
+  car.root.position.set(d.x,d.y,d.z);
+  car.root.rotation.set(pitch,d.yaw,0,'YXZ');
+  fitCar(car,world.track,d,dt,!!d.air);
   const rollT = clamp(-d.steer * clamp(kmh / 120, 0, 1) * 0.42, -0.06, 0.06);
   d.roll = damp(d.roll, rollT, 6, dt);
   const bpT = (d.brake && d.speed > 1 ? -0.02 : 0) + (d.throttle && d.speed > 1 ? 0.011 : 0) + (d.air ? 0 : 0);
   d.bodyPitch = damp(d.bodyPitch, bpT, 5, dt);
-  car.body.rotation.z = d.roll; car.body.rotation.x = d.bodyPitch + (d.air ? 0 : 0);
+  car.body.rotation.z = d.roll+d.suspension.roll; car.body.rotation.x = d.bodyPitch+d.suspension.pitch;
+  car.body.position.y=.02+d.suspension.lift;
   applySteer(car, d.steer);
   applyWheelSpin(car, d.spins);
   const braking = (d.brake > 0 && d.speed > 0.5) || (keys.Space && Math.abs(d.speed) > 2);
-  car.mats.tailMat.color.setRGB(braking ? 3.2 : 1.85, braking ? 0.2 : 0.045, braking ? 0.14 : 0.035);
+  car.mats.tailMat.color.setRGB(braking ? 6.5 : 3.28, braking ? 0.19 : 0.045, braking ? 0.14 : 0.035);
   car.lights.brakeLight.intensity = braking ? 24 : 0;
   car.lights.tailLight.intensity = braking ? 8 : 5;
-  car.lights.headlights.forEach(l => { l.intensity = 820 * (0.3 + 0.7 * (1 - state.dayMix)); });
 }
 function startAirFromLip(d) {
-  const speed = Math.max(d.speed, 1), dur = (GAP_END - GAP_START) / speed;
+  const speed=Math.max(d.speed,1);
+  const endX=roadX(GAP_END)+clamp(d.x-roadX(GAP_END)-Math.tan(d.yaw)*(GAP_END-GAP_START),-8.6,8.6);
+  d.yaw=Math.atan2(d.x-endX,GAP_END-GAP_START);
+  const dur = (GAP_END - GAP_START) / (speed*Math.cos(d.yaw));
   const y0 = deckY(GAP_START) + 0.015, yEnd = roadBaseY(GAP_END) + 0.015;
   const vy = (yEnd - y0 + 4.9 * dur * dur) / dur;
   d.air = { t: 0, dur, vy, y0, fx: -Math.sin(d.yaw), fz: -Math.cos(d.yaw) };
@@ -470,18 +498,21 @@ function stepDrivePhysics(dt) {
   dt = Math.min(dt, 0.045);
   const sl = keys.KeyA || keys.ArrowLeft ? 1 : 0, sr = keys.KeyD || keys.ArrowRight ? 1 : 0;
   const th = keys.KeyW || keys.ArrowUp ? 1 : 0, br = keys.KeyS || keys.ArrowDown ? 1 : 0, hb = !!keys.Space;
-  d.throttle = th; d.brake = br;
+  d.throttle=th; d.brake=br; d.hand=hb;
+  const loose=hb?1:Math.max(0,Math.abs(d.steer*d.speed)-6)*.044;
+  const tail=clamp(loose*d.steer*2.9,-.34,.34)*smooth(5,22,Math.abs(d.speed));
+  d.slip=damp(d.slip,d.air?0:tail,hb?6:5.7*def.grip,dt);
   const R = CAR_SPEC.wheelR, WB = CAR_SPEC.wheelbase;
   if (d.air) {
     const a = d.air; a.t += dt;
     d.x += a.fx * d.speed * dt; d.z += a.fz * d.speed * dt;
-    d.y = a.y0 + a.vy * a.t - 4.9 * a.t * a.t;
+    d.s=-d.z; d.y = a.y0 + a.vy * a.t - 4.9 * a.t * a.t;
     d.steer = damp(d.steer, 0, 2.2, dt);
     for (let i = 0; i < 4; i++) d.spins[i] -= (d.speed / R) * 0.94 * dt;
     const s = -d.z;
     if (a.t >= a.dur || d.y <= roadBaseY(Math.max(GAP_END, s)) + 0.015) {
       d.y = roadBaseY(Math.max(GAP_END, s)) + 0.015; d.z = Math.min(d.z, -GAP_END - 0.3);
-      d.air = null; d.landT = d.time; d.bounceVel = -1.4;
+      d.air = null; d.landT = d.time; d.s=-d.z; d.bounceVel = -1.4; d.impact=.74;
       // landing fans
       const fwdx = -Math.sin(d.yaw), fwdz = -Math.cos(d.yaw), rx = Math.cos(d.yaw), rz = -Math.sin(d.yaw);
       fx._waterBurst(d.x - rx * 0.86 + fwdx * 1.3, d.y + 0.03, d.z - rz * 0.86 + fwdz * 1.3, fwdx, fwdz, -rx, -rz, 21, 95, fx.fxRng);
@@ -512,13 +543,14 @@ function stepDrivePhysics(dt) {
   const yawRate = d.speed / WB * Math.tan(d.steer) * (hb ? 1.55 : 1.0);
   d.yaw += yawRate * dt;
   // integrate along heading
-  const fx = -Math.sin(d.yaw), fz = -Math.cos(d.yaw);
-  let nx = d.x + fx * d.speed * dt, nz = d.z + fz * d.speed * dt;
+  const forwardX = -Math.sin(d.yaw-d.slip), forwardZ = -Math.cos(d.yaw-d.slip);
+  let nx = d.x + forwardX * d.speed * dt, nz = d.z + forwardZ * d.speed * dt;
   const sOld = -d.z, sNew = -nz, cx = roadX(sNew);
   // soft corridor walls at the kerbs
   const lat = nx - cx;
   if (Math.abs(lat) > ROAD_HALF - 0.95) {
     nx = cx + Math.sign(lat) * (ROAD_HALF - 0.95);
+    d.impact=Math.max(d.impact,clamp(Math.abs(d.speed*Math.sin(d.yaw-roadYaw(sNew)))*.072,0,.95));
     d.speed *= 0.9; d.steer *= 0.7;
     // steer back along the road
     const along = roadYaw(sNew) + (lat > 0 ? 0.035 : -0.035);
@@ -527,17 +559,22 @@ function stepDrivePhysics(dt) {
   }
   // loop the boulevard far beyond the tunnel
   if (sNew > WORLD_END - 12) { nx = roadX(WORLD_START + 12) + (nx - roadX(sNew)); nz = -(WORLD_START + 12); d.yaw = roadYaw(WORLD_START + 12); d.x = nx; d.z = nz; d.s = -d.z; d.y = roadBaseY(d.s) + 0.015; d.air = null; showToast('BOULEVARD LOOP · BACK TO THE START', 1700); return; }
-  // San Francisco launch lip: real gap, real jump
-  if (city.id === 'sf' && sOld < GAP_START - 0.1 && sNew >= GAP_START - 0.1) {
-    if (d.speed >= 38) { d.x = nx; d.z = nz; startAirFromLip(d); return; }
+  // The two city decks share the same real breach. Stop reverse travel at its far side.
+  if (sNew<WORLD_START+2 || (sOld>=GAP_END && sNew<GAP_END+1.5 && sNew<sOld)) {
+    nz=sNew<WORLD_START+2?-(WORLD_START+2):-(GAP_END+1.5);d.speed=0;
+  }
+  if (sOld<GAP_START-.1 && sNew>=GAP_START-.1) {
+    if (d.speed*(-forwardZ) >= 38) {
+      d.x=nx;d.z=-GAP_START;d.s=GAP_START;startAirFromLip(d);return;
+    }
     nz = -(GAP_START - 2.4); d.speed = Math.min(d.speed, 1.5); nx = roadX(-nz) + clamp(nx - cx, -8.5, 8.5);
     showToast('TOO SLOW · 140 KM/H NEEDED TO CLEAR THE BREACH', 1700);
   }
   d.x = nx; d.z = nz; d.s = -d.z;
-  d.y = (d.s < GAP_START ? deckY(d.s) : roadBaseY(d.s)) + 0.015;
+  d.y=trackY(d.s,d.x-roadX(d.s));
   // wheel phases: signed distance at each axle / R, negative for forward (-Z)
   const dist = d.speed * dt;
-  const halfT = Math.abs(CAR_SPEC.hubs.FR[0] - CAR_SPEC.hubs.FL[0]), kappa = Math.abs(Math.tan(d.steer) / WB) * 0.5;
+  const halfT = Math.abs(CAR_SPEC.hubs.FR[0] - CAR_SPEC.hubs.FL[0]), kappa = Math.tan(d.steer) / WB * 0.5;
   const dL = dist * (1 - halfT * kappa), dR = dist * (1 + halfT * kappa);
   d.spins[0] -= dL / R; d.spins[1] -= dR / R; d.spins[2] -= dL / R; d.spins[3] -= dR / R;
 }
@@ -547,13 +584,32 @@ function updateDriveCamera(dt, snap = false) {
   const cx = d.x, cy = d.y, cz = d.z;
   let px, py, pz, lx, ly, lz, fov;
   const mode = state.camMode;
-  if (car && car.root.visible === (mode === 1)) car.root.visible = mode !== 1;
+  // Hide only the shell and wheels. Keep both projectors in the cockpit.
+  if(car && car.body.visible===(mode===1)){
+    car.body.visible=mode!==1;
+    car.hubs.forEach(h=>h.pivot.visible=mode!==1);
+  }
   if (mode === 0) {
-    // close chase: just behind the rear wing
-    const behind = 4.9 + clamp(kmh / 300, 0, 1) * 0.9, high = 1.95 + clamp(kmh / 300, 0, 1) * 0.12;
+    // Smooth the boom relative to the vehicle. World-space smoothing alone adds
+    // several metres of unintentional pullback at highway speed.
+    const speed = clamp(kmh / 300, 0, 1);
+    const portrait = clamp((1.22 - camera.aspect) / .7, 0, 1);
+    const wide = clamp((camera.aspect - 1.8) / 1.65, 0, 1);
+    fov = 54 + 20 * portrait - 13 * wide + 3 * speed;
+    // Preserve a margin around both mirrors on tall phones, including at rest.
+    const halfAngle = Math.tan(THREE.MathUtils.degToRad(fov / 2));
+    const rearDistance = Math.max(3.72 + .33 * speed + .36 * wide,
+      1.1 / (halfAngle * camera.aspect * .46));
+    const behind = 2.2 + rearDistance;
+    const high = 1.96 + .30 * portrait - .16 * wide + .10 * speed;
+    const ahead = 5.4 + speed * 2.2;
     px = cx - fx * behind; py = cy + high; pz = cz - fz * behind;
-    lx = cx + fx * (4.6 + kmh / 50); ly = cy + 0.85; lz = cz + fz * (4.6 + kmh / 50);
-    fov = 58 + clamp(kmh / 280, 0, 1) * 5;
+    lx = cx + fx * ahead; ly = cy + .82; lz = cz + fz * ahead;
+    if (!snap && !d.camSnap && d.chaseAnchor) {
+      _v.set(cx, cy, cz).sub(d.chaseAnchor);
+      d.camPos.add(_v); d.camLook.add(_v);
+    }
+    (d.chaseAnchor ??= new THREE.Vector3()).set(cx, cy, cz);
   } else if (mode === 1) {
     // cockpit: first-person from the driver seat; the car shell is hidden so the cabin does not block the view
     px = cx + rx * -0.33 - fx * 0.05; py = cy + 0.9; pz = cz + rz * -0.33 - fz * 0.05;
@@ -577,6 +633,14 @@ function updateDriveCamera(dt, snap = false) {
   camera.position.copy(d.camPos);
   if (mode === 3) camera.up.set(fx, 0, fz); else camera.up.set(0, 1, 0);
   camera.lookAt(d.camLook);
+  // Apply vibration after damping, without feeding the impulse into the chase boom.
+  if(!reducedMotion.matches && mode!==3 && !state.garageOpen){
+    const high=smooth(38,82,Math.abs(d.speed)), hit=d.impact, t=d.time;
+    const gain=mode===0?1:.48;
+    camera.position.y+=gain*((.012*high+.10*hit)*Math.sin(73*t)+.005*high*Math.cos(41*t));
+    camera.translateX(gain*(.009*high+.079*hit)*Math.sin(52.4*t+.8));
+    camera.rotateZ(gain*(.0014*high+.017*hit)*Math.sin(43.1*t));
+  }
   { const fwd = camera.getWorldDirection(new THREE.Vector3()); heroFill.position.set(d.camPos.x + fwd.x * 2.2, d.camPos.y + 1.35, d.camPos.z + fwd.z * 2.2); heroFill.intensity = lerp(40, 70, 1 - clamp(state.dayMix, 0, 1)); }
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   camera.updateMatrixWorld();
@@ -588,23 +652,61 @@ function cycleDriveCam() {
   $('camBtn').textContent = camBtnLabel();
   syncPickStates();
 }
+function trafficContact(d,dt){
+  if(d.air)return;
+  const centre=roadX(d.s), direction=roadYaw(d.s);
+  const travel=d.speed*Math.cos(d.yaw-direction);
+  for(const t of world.cityState.traffic){
+    if(!t.group.visible)continue;
+    const dz=d.z-t.group.position.z,dx=(d.x-centre)-t.lane;
+    const gap=(t.group.userData.len+car.length)*.5-.28;
+    const half=(t.kind==='car'?.92:1.23)+car.width*.47;
+    if(Math.abs(dz)>gap+.32||Math.abs(dx)>half+.17){
+      if(d.touching===t)d.touching=null;
+      continue;
+    }
+    if(Math.abs(dz)>=gap||Math.abs(dx)>=half)continue;
+    const closing=travel-.9*t.dir*t.speed;
+    const side=Math.abs(dx)>.04?Math.sign(dx):-Math.sign(t.lane);
+    if(d.touching!==t){
+      const energy=clamp(Math.abs(closing)/54+.014*Math.abs(d.speed*Math.sin(d.yaw-direction)),.06,1);
+      d.touching=t; d.impact=Math.max(d.impact,energy);d.bounceVel=-.7*energy;
+      d.speed*=1.-.28*energy;
+      if(energy>.22)audio.fireCue('snap',d.time,energy*.7);
+    }
+    const overlap=half-Math.abs(dx);
+    if(dz>0 && closing>0 && t.dir>0 && overlap>.23 && gap-dz<overlap+.7){
+      // Bumper contact from behind. Keep the slower car in front.
+      d.z=t.group.position.z+gap;d.s=-d.z;
+      d.speed=Math.min(d.speed,.9*t.speed);
+      d.x+=roadX(d.s)-centre;
+    }else{
+      // Glancing / oncoming contact. Slide towards clear tarmac.
+      const push=side*Math.min(overlap,(8+Math.abs(closing)*.42)*dt);
+      d.x=centre+clamp(d.x-centre+push,-ROAD_HALF+1,ROAD_HALF-1);
+    }
+    break;
+  }
+}
 function updateDriveStep(dt) {
   const d = state.drive;
-  d.time += dt; state.driveTime = d.time;
+  d.time += dt; state.driveTime = d.time; d.impact*=Math.exp(-dt*8.6);
   stepDrivePhysics(dt);
+  world.updateTraffic(d.time*.9+4);
+  trafficContact(d,dt);
   poseCarDrive(dt);
-  // time of day: auto cycle is tied to distance along the boulevard
-  if (state.timeMode === 'auto') state.dayMix = driveAutoDay(-d.z);
+  world.track.skids.drive(d,car);
+  state.playSeconds=(state.playSeconds+dt)%1500;
+  if (state.timeMode==='auto'||state.timeMode==='route') state.dayMix = driveAutoDay(-d.z);
   else { const tgt = state.timeMode === 'day' ? 1.0 : 0.08; state.dayMix = damp(state.dayMix, tgt, 1.6, dt); }
   world.updateTOD(state.dayMix);
-  world.updateTraffic(d.time * 0.9 + 4);
   updateDriveCamera(dt);
   world.updateEnvironment(dt, state.worldTime, camera);
   const fx0 = -Math.sin(d.yaw), fz0 = -Math.cos(d.yaw), rx = Math.cos(d.yaw), rz = -Math.sin(d.yaw);
   const grounded = !d.air;
   fx.setScale(renderer.domElement.height, camera.fov);
   fx.stepDrive(dt, state.worldTime, {
-    carX: d.x, carY: d.y, carZ: d.z, fx: fx0, fz: fz0, rx, rz, speed: Math.abs(d.speed), grounded, handbrake: !!keys.Space && Math.abs(d.speed) > 6,
+    drive:d,small:IS_TOUCH||qualityScale<.8,carX: d.x, carY: d.y, carZ: d.z, fx: fx0, fz: fz0, rx, rz, speed: Math.abs(d.speed), grounded, handbrake: !!keys.Space && Math.abs(d.speed) > 6,
     camera, rainAmt: world.city.rain * (1 - state.dayMix * 0.35), inTunnel: -d.z > TUNNEL_S - 6,
   });
   updateDriveHUD();
@@ -617,7 +719,7 @@ function updateDriveStep(dt) {
 function updateDriveHUD() {
   const d = state.drive, kmh = Math.abs(d.speed) * 3.6, gi = gearInfo(kmh, d.throttle);
   drawSpeedo(kmh, d.speed < -0.5 ? 0 : gi.gear, gi.rpm, d.air);
-  const info = timeOfDayInfo(world.city, state.dayMix);
+  const info = driveClock();
   $('driveClock').textContent = info.clock; $('drivePhase').textContent = info.name;
 }
 function drawSpeedo(kmh, gear, rpm, air = false) {
@@ -640,20 +742,30 @@ function drawSpeedo(kmh, gear, rpm, air = false) {
     const a = a0 + (a1 - a0) * (k / maxK), major = k % 40 === 0, r1 = R - 24, r2 = R - (major ? 44 : 35);
     g.strokeStyle = major ? 'rgba(244,240,230,.86)' : 'rgba(244,240,230,.4)'; g.lineWidth = major ? 4 : 2;
     g.beginPath(); g.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2); g.stroke();
-    if (k % 80 === 0) { g.fillStyle = 'rgba(244,240,230,.74)'; g.font = '700 22px "Courier New", monospace'; g.fillText(String(k), cx + Math.cos(a) * (R - 72), cy + Math.sin(a) * (R - 72)); }
+    if (!IS_TOUCH && k % 80 === 0) { g.fillStyle = 'rgba(244,240,230,.74)'; g.font = '700 22px "Courier New", monospace'; g.fillText(String(k), cx + Math.cos(a) * (R - 72), cy + Math.sin(a) * (R - 72)); }
   }
   // needle
   const na = a0 + (a1 - a0) * frac;
   g.strokeStyle = '#fff6da'; g.lineWidth = 5; g.shadowColor = '#ffc400'; g.shadowBlur = 16;
   g.beginPath(); g.moveTo(cx + Math.cos(na) * (R - 96), cy + Math.sin(na) * (R - 96)); g.lineTo(cx + Math.cos(na) * (R - 16), cy + Math.sin(na) * (R - 16)); g.stroke(); g.shadowBlur = 0;
-  g.beginPath(); g.arc(cx, cy, 19, 0, TAU); g.fillStyle = '#12151c'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#ffc400'; g.stroke();
-  g.beginPath(); g.arc(cx, cy, 6, 0, TAU); g.fillStyle = '#ffc400'; g.fill();
-  // readout
-  g.fillStyle = '#fbf8f0'; g.font = '900 88px "Arial Black", Impact, sans-serif'; g.fillText(String(Math.round(kmh)), cx, cy + 92);
-  g.fillStyle = 'rgba(244,240,230,.6)'; g.font = '700 18px "Bahnschrift", Arial, sans-serif'; g.fillText(air ? 'AIRBORNE · KM/H' : 'KM/H', cx, cy + 148);
-  // gear badge
-  g.fillStyle = 'rgba(6,9,15,.8)'; g.strokeStyle = 'rgba(255,196,0,.65)'; g.lineWidth = 2.5; g.fillRect(cx - 34, cy + 166, 68, 48); g.strokeRect(cx - 34, cy + 166, 68, 48);
-  g.fillStyle = '#ffc400'; g.font = '900 34px "Arial Black", Impact, sans-serif'; g.fillText(gear === 0 ? 'R' : String(gear), cx, cy + 192);
+  // Legible on a thumb-sized gauge. Share the arc, needle and RPM bar.
+  if (IS_TOUCH) {
+    g.fillStyle = '#fff'; g.font = '900 126px Arial, sans-serif';
+    g.fillText(String(Math.round(kmh)), cx, cy - 10, 259);
+    g.fillStyle = '#eee'; g.font = '700 40px Arial, sans-serif';
+    g.fillText(air ? 'AIR · KM/H' : 'KM/H', cx, cy + 68);
+    g.fillStyle = '#ffc400'; g.font = '900 61px Arial, sans-serif';
+    g.fillText(gear === 0 ? 'R' : String(gear), cx, cy + 153);
+  } else {
+    g.beginPath(); g.arc(cx, cy, 19, 0, TAU); g.fillStyle = '#12151c'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#ffc400'; g.stroke();
+    g.beginPath(); g.arc(cx, cy, 6, 0, TAU); g.fillStyle = '#ffc400'; g.fill();
+    // readout
+    g.fillStyle = '#fbf8f0'; g.font = '900 88px "Arial Black", Impact, sans-serif'; g.fillText(String(Math.round(kmh)), cx, cy + 92);
+    g.fillStyle = 'rgba(244,240,230,.6)'; g.font = '700 18px "Bahnschrift", Arial, sans-serif'; g.fillText(air ? 'AIRBORNE · KM/H' : 'KM/H', cx, cy + 148);
+    // gear badge
+    g.fillStyle = 'rgba(6,9,15,.8)'; g.strokeStyle = 'rgba(255,196,0,.65)'; g.lineWidth = 2.5; g.fillRect(cx - 34, cy + 166, 68, 48); g.strokeRect(cx - 34, cy + 166, 68, 48);
+    g.fillStyle = '#ffc400'; g.font = '900 34px "Arial Black", Impact, sans-serif'; g.fillText(gear === 0 ? 'R' : String(gear), cx, cy + 192);
+  }
   // rpm swept bar at the top
   const rf = clamp((rpm - 900) / 7300, 0, 1);
   g.lineWidth = 5; g.strokeStyle = 'rgba(255,255,255,.15)'; g.beginPath(); g.arc(cx, cy, R + 20, -Math.PI * 0.86, -Math.PI * 0.14); g.stroke();
@@ -828,8 +940,8 @@ function bindUI() {
 
   $('camBtn').addEventListener('click', cycleDriveCam);
   document.querySelectorAll('#camRow [data-cam]').forEach(b => b.addEventListener('click', () => { state.camMode = parseInt(b.dataset.cam, 10); if (state.drive) state.drive.camSnap = true; $('camBtn').textContent = camBtnLabel(); syncPickStates(); }));
-  $('timeCycleBtn').addEventListener('click', () => selectTimeMode(state.timeMode === 'auto' ? 'day' : state.timeMode === 'day' ? 'night' : 'auto'));
-  const toggleGarage = (force) => { if (state.screen !== 'drive') return; state.garageOpen = force ?? !state.garageOpen; $('garage').classList.toggle('hidden', !state.garageOpen); };
+  $('timeCycleBtn').addEventListener('click', () => selectTimeMode(state.timeMode==='auto'?'day':state.timeMode==='day'?'night':state.timeMode==='night'?'route':'auto'));
+  const toggleGarage = (force) => { if (state.screen !== 'drive') return; state.garageOpen = force ?? !state.garageOpen; if (state.garageOpen) releaseTouch(); $('garage').classList.toggle('hidden', !state.garageOpen); };
   $('driveGarageBtn').addEventListener('click', () => toggleGarage());
   $('garageClose').addEventListener('click', () => toggleGarage(false));
   $('driveFilmBtn').addEventListener('click', () => { if (state.exporting) return; toggleGarage(false); goCover(); });
@@ -856,7 +968,7 @@ function bindUI() {
       else if (k === 'Escape') goCover();
     } else if (state.screen === 'drive') {
       if (k === 'KeyC') cycleDriveCam();
-      else if (k === 'KeyT') selectTimeMode(state.timeMode === 'auto' ? 'day' : state.timeMode === 'day' ? 'night' : 'auto');
+      else if (k === 'KeyT') selectTimeMode(state.timeMode==='auto'?'day':state.timeMode==='day'?'night':state.timeMode==='night'?'route':'auto');
       else if (k === 'KeyM') toggleMute();
       else if (k === 'KeyR') { initDrive(); showToast('RUN RESTARTED', 1200); }
       else if (k === 'Escape') { if (state.garageOpen) toggleGarage(false); else goCover(); }
@@ -898,6 +1010,8 @@ function toggleMute() {
 function onResize() {
   if (state.exporting) return;
   const w = window.innerWidth, h = window.innerHeight;
+  if (!w || !h) return;
+  if (IS_TOUCH && (camera.aspect > 1) !== (w > h)) releaseTouch();
   curDPR = targetDPR();
   renderer.setPixelRatio(curDPR); renderer.setSize(w, h, false);
   composer.setPixelRatio(curDPR); composer.setSize(w, h);
@@ -966,7 +1080,7 @@ function boot() {
       const l = $('loader'); l.classList.add('done'); setTimeout(() => { l.style.display = 'none'; }, 700);
       window.__edenReady = true;
       document.body.classList.add('ready');
-      showToast('COVER · ACTUAL FRAME AT 17.707 S · PRESS PLAY FILM', 2600);
+      if (!IS_TOUCH) showToast('COVER · ACTUAL FRAME AT 17.707 S · PRESS PLAY FILM', 2600);
     });
   });
   requestAnimationFrame(frame);
